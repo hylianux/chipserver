@@ -193,6 +193,8 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not dur and render_id:
             r = con.execute("SELECT duration FROM files WHERE id=?", (render_id,)).fetchone()
             dur = (r and r["duration"]) or 0.0
+        if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
+            dur = 0.0
         known = dur > 0
         rows.append(dict(
             id=stable_id(f["source"], f["relpath"], f["start_subsong"]), file_id=f["id"],

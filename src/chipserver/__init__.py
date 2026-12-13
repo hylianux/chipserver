@@ -1,2 +1,3 @@
-def hello() -> str:
-    return "Hello from chipserver!"
+"""Subsonic-compatible server for tracker modules and chiptunes."""
+
+__version__ = "0.1.0"
