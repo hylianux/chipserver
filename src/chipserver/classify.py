@@ -1,0 +1,233 @@
+"""Builds `tracks` (what clients see) from `files` (what the scanner read).
+
+Rules:
+- keygen sources: one folder per cracking group. Artist = the group (from the folder), album =
+  "<Group> – Keygen Music", title = file name without the "Group - " prefix (keeps kg/crk/trn).
+  The tune's real composer, when the module names one, goes in `composer`.
+- collection sources: title = module title (else file name), artist = module artist or a composer
+  found in the comment / sample names, else "Unknown Artist". Known artists get one album each;
+  unknown ones are grouped per top-level folder ("modCollection – A").
+- renders sources: no tracks of their own; a recording whose group/name matches a keygen file is
+  linked to it (render_file_id) so formats we can't synthesize yet still play.
+- duplicates (same md5): one copy is shown, the others get dup_of. Keygen copies win.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import sqlite3
+import time
+import unicodedata
+
+from .config import Config
+
+DEFAULT_DURATION = 180.0
+UNKNOWN_ARTIST = "Unknown Artist"
+
+# How each decoder will play (milestone 3); 'render' = only via a matching recording.
+PLAYBACK = {"openmpt": "openmpt", "gme": "gme", "sid": "sid", "midi": "midi", "audio": "direct"}
+
+_TAG_RE = re.compile(r"\s+(kg|keygen|crk|crack|trn|trainer|intro|patch|installer|loader|dox|unp|cr)\.?$", re.I)
+
+
+def stable_id(*parts) -> str:
+    return hashlib.sha1("\x1f".join(map(str, parts)).encode()).hexdigest()[:16]
+
+
+def norm_key(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "", s)
+
+
+# ---- composer heuristics -------------------------------------------------------------------
+
+_NAME = r"([A-Za-z0-9][\w.'&/\\$!^*+-]*(?:[ _][A-Za-z0-9][\w.'&/\\$!^*+-]*){0,2})"
+# "composed by X" beats a bare "by X"; "ripped / extracted / sampled / played by X" never names the composer.
+_STRONG_RE = re.compile(
+    r"(?:music|tune|song|module|composed|written|made|done|created|tracked|remixed|arranged|composition)"
+    r"\s+by\s*[:\-=~]?\s*" + _NAME, re.I)
+_BY_RE = re.compile(r"(?<![a-z])(?:(\w+)\s+)?by\s*[:\-=~]?\s*" + _NAME, re.I)
+_NOT_COMPOSER = {"ripped", "extracted", "extracked", "sampled", "samples", "sample", "converted", "conv",
+                 "ported", "uploaded", "played", "distributed", "released", "sung", "performed", "sponsored",
+                 "spread", "cracked", "coded", "code", "gfx", "graphics", "logo", "drawn", "presented",
+                 "brought", "supplied", "sent", "fixed", "edited", "hacked", "translated", "mastered"}
+_COPY_RE = re.compile(r"(?:\(c\)|©|copyright)\s*(?:\d{2,4}\s*[,/-]?\s*)?(?:by\s+)?" + _NAME, re.I)
+_STOP = {
+    "me", "the", "a", "an", "my", "myself", "using", "use", "far", "now", "way", "this", "that", "it",
+    "him", "her", "them", "us", "you", "your", "someone", "somebody", "anyone", "nobody", "unknown",
+    "and", "of", "in", "on", "for", "to", "with", "from", "at", "is", "was", "be", "all", "some",
+    "hand", "night", "day", "default", "fasttracker", "impulse", "protracker", "screamtracker",
+    "modplug", "openmpt", "milkytracker", "renoise", "sample", "samples", "instrument", "instruments",
+    "greetings", "greets", "greetz", "thanks", "everyone", "everybody", "people", "friends", "god",
+    "request", "accident", "mistake", "chance", "heart", "ear", "hands", "default", "itself",
+}
+
+
+def _clean_name(raw: str) -> str | None:
+    words = re.split(r"[ _]+", raw.strip())
+    # stop at words that end a name ("by Foo in 1995", "by Foo of Bar" is kept whole below)
+    out = []
+    for w in words:
+        lw = w.lower().strip(".,;:!-")
+        if out and (lw in {"in", "on", "at", "for", "from", "with", "and", "using", "to", "is", "was",
+                           "done", "made", "music", "greets", "greetings", "call", "contact", "email",
+                           "tel", "phone", "http", "www"} or re.fullmatch(r"\d{2,4}", lw)):
+            break
+        out.append(w)
+    while len(out) > 1 and out[-1].lower().strip(".,;:!") in {"of", "and", "&", "from", "/", "-", "the"}:
+        out.pop()   # "pink of" <next sample name> -> "pink"
+    name = " ".join(out).strip(" .,;:!-_=~*'\"")
+    name = name.replace("\\", "/").rstrip("/")
+    if not name or len(name) < 2 or len(name) > 32:
+        return None
+    if name.lower() in _STOP or name.lower().startswith("the ") or not re.search(r"[A-Za-z]", name):
+        return None
+    if re.fullmatch(r"\d{2,4}", name):
+        return None
+    return name
+
+
+def find_composer(artist: str | None, message: str | None, names: str | None) -> tuple[str | None, str | None]:
+    if artist and _clean_name(artist.split("\n")[0][:40]) is not None:
+        return artist.strip()[:64], "artist-field"
+    texts = []
+    for text, origin in ((message, "message"), (names, "names")):
+        if text:
+            texts.append((text, origin))
+            if origin == "names":   # 22-char fragments: also try them joined, so phrases can span lines
+                texts.append((" ".join(l.strip() for l in text.splitlines()), origin))
+    for text, origin in texts:
+        for m in _STRONG_RE.finditer(text):
+            if n := _clean_name(m.group(1)):
+                return n, origin
+    for text, origin in texts:
+        for m in _BY_RE.finditer(text):
+            if (m.group(1) or "").lower() in _NOT_COMPOSER:
+                continue
+            if n := _clean_name(m.group(2)):
+                return n, origin
+        for m in _COPY_RE.finditer(text):
+            if n := _clean_name(m.group(1)):
+                return n, origin
+    return None, None
+
+
+# ---- title helpers -------------------------------------------------------------------------
+
+def _stem(relpath: str) -> str:
+    name = relpath.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[0] if "." in name else name
+
+
+def _usable_title(t: str | None) -> bool:
+    if not t:
+        return False
+    t = t.strip()
+    return len(t) >= 2 and bool(re.search(r"[A-Za-z0-9]", t)) and not re.fullmatch(r"[-_.~=* ]+|untitled|noname|new song", t, re.I)
+
+
+def keygen_title(group: str, relpath: str) -> str:
+    stem = _stem(relpath)
+    if " - " in stem:
+        head, rest = stem.split(" - ", 1)
+        if norm_key(head) == norm_key(group) or len(head) <= 24:
+            stem = rest
+    return stem.strip() or _stem(relpath)
+
+
+def album_letter(relpath: str) -> str:
+    top = relpath.split("/", 1)[0] if "/" in relpath else ""
+    if top == "_":
+        return "hex-named"
+    return (top or "misc").upper()
+
+
+# ---- build ---------------------------------------------------------------------------------
+
+def build(con: sqlite3.Connection, cfg: Config) -> dict:
+    t0 = time.time()
+    kinds = {s.name: s for s in cfg.sources}
+    con.execute("DELETE FROM tracks")
+
+    # renders: (renders_of source, group key, name key) -> file id
+    renders = {}
+    render_sources = {s.name for s in cfg.sources if s.kind == "renders"}
+    for r in con.execute("SELECT id, source, relpath FROM files"):
+        if r["source"] not in render_sources:
+            continue
+        target = kinds[r["source"]].renders_of
+        parts = r["relpath"].split("/")
+        group = parts[0] if len(parts) > 1 else ""
+        renders.setdefault((target, norm_key(group), norm_key(_stem(r["relpath"]))), r["id"])
+
+    rows = []
+    for f in con.execute("SELECT * FROM files ORDER BY source, relpath"):
+        src = kinds.get(f["source"])
+        if src is None or src.kind == "renders":
+            continue
+        parts = f["relpath"].split("/")
+        composer, composer_from = find_composer(f["artist"], f["message"], f["names_text"])
+        if src.kind == "keygen":
+            group = parts[0] if len(parts) > 1 else "Various"
+            folder = group
+            stem = _stem(f["relpath"])
+            if group.startswith("!") and " - " in stem:   # "!Others": the group is in the file name
+                group = stem.split(" - ", 1)[0].strip() or group
+            if group.lower() == "freedoom":
+                artist, album = "Freedoom", "Freedoom – MIDI"
+                title = f["title"] if _usable_title(f["title"]) and not re.fullmatch(r"track \d+", f["title"] or "", re.I) else _stem(f["relpath"])
+            else:
+                artist, album = group, f"{group} – Keygen Music"
+                title = keygen_title(group, f["relpath"])
+            render_id = renders.get((src.name, norm_key(folder), norm_key(stem)))
+        else:
+            title = f["title"].strip() if _usable_title(f["title"]) else _stem(f["relpath"])
+            artist = composer or UNKNOWN_ARTIST
+            album = f"{artist} – Modules" if composer else f"{src.label} – {album_letter(f['relpath'])}"
+            render_id = None
+        playback = PLAYBACK.get(f["decoder"], "none")
+        if playback == "none" and render_id:
+            playback = "render"
+        dur = f["duration"] or 0.0
+        if not dur and render_id:
+            r = con.execute("SELECT duration FROM files WHERE id=?", (render_id,)).fetchone()
+            dur = (r and r["duration"]) or 0.0
+        known = dur > 0
+        rows.append(dict(
+            id=stable_id(f["source"], f["relpath"], f["start_subsong"]), file_id=f["id"],
+            subsong=f["start_subsong"], source=f["source"], title=title[:200], artist=artist,
+            composer=composer, composer_from=composer_from, album=album,
+            album_id="al-" + stable_id(f["source"], norm_key(album) or album),
+            artist_id="ar-" + stable_id(norm_key(artist) or artist),
+            track_no=None, duration=round(dur if known else DEFAULT_DURATION, 3), duration_known=int(known),
+            format=(f["ext"] or f["format"] or "").lower(), playback=playback, render_file_id=render_id,
+            md5=f["md5"], kind=src.kind, relpath=f["relpath"],
+        ))
+
+    # duplicates: keygen copies first, then the shortest path
+    by_md5 = {}
+    for r in sorted(rows, key=lambda r: (r["kind"] != "keygen", r["playback"] == "none", len(r["relpath"]), r["relpath"])):
+        if r["md5"]:
+            keep = by_md5.setdefault(r["md5"], r)
+            r["dup_of"] = keep["id"] if keep is not r else None
+        else:
+            r["dup_of"] = None
+
+    # track numbers: order inside each album by title
+    albums = {}
+    for r in rows:
+        albums.setdefault(r["album_id"], []).append(r)
+    for items in albums.values():
+        items.sort(key=lambda r: (r["title"].lower(), r["relpath"]))
+        for n, r in enumerate(items, 1):
+            r["track_no"] = n
+
+    cols = ["id", "file_id", "subsong", "source", "title", "artist", "composer", "composer_from", "album",
+            "album_id", "artist_id", "track_no", "duration", "duration_known", "format", "playback",
+            "render_file_id", "dup_of"]
+    con.executemany(f"INSERT INTO tracks ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                    [[r[c] for c in cols] for r in rows])
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_classify', ?)", (str(int(time.time())),))
+    con.commit()
+    return dict(tracks=len(rows), albums=len(albums), seconds=round(time.time() - t0, 1))

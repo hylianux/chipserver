@@ -1,0 +1,221 @@
+"""Walks the source folders and records each file's metadata in `files`.
+
+Sources are only ever read. Files whose size and mtime are unchanged since the last scan are
+skipped; vanished files are dropped. Reading is the slow part on NFS, so files are read, hashed
+and probed on a thread pool (hashlib and the ctypes calls release the GIL).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import db
+from .config import Config, Source
+from .decoders import gme, openmpt, simple
+
+AUDIO_EXTS = {"mp3", "ogg", "opus", "wav", "flac", "m4a", "aac", "wma"}
+MIDI_EXTS = {"mid", "midi", "rmi", "kar"}
+SKIP_EXTS = {"jpg", "jpeg", "png", "gif", "bmp", "ico", "txt", "nfo", "diz", "html", "htm", "sh",
+             "info", "url", "ini", "db", "md5", "sfv", "m3u", "m3u8", "pls", "cue", "log", "readme",
+             "pdf", "doc", "exe", "com", "bat", "zip", "rar", "7z", "lha", "lzh"}
+SKIP_NAMES = {".ds_store", "thumbs.db", "desktop.ini", "readme", "extract.sh"}
+MAX_FILE = 64 * 1024 * 1024
+
+
+def _ext(name: str) -> str:
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def walk(src: Source):
+    """Yield (relpath, size, mtime_ns) for every candidate file under a source."""
+    root = str(src.path)
+    stack = [root]
+    while stack:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except OSError as e:
+            print(f"  ! cannot list {d}: {e}", file=sys.stderr)
+            continue
+        with it:
+            for e in it:
+                if e.name.startswith("."):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+                    continue
+                if not e.is_file(follow_symlinks=False):
+                    continue
+                ext = _ext(e.name)
+                if ext in SKIP_EXTS or e.name.lower() in SKIP_NAMES:
+                    continue
+                if src.kind == "renders" and ext not in AUDIO_EXTS:
+                    continue
+                st = e.stat(follow_symlinks=False)
+                yield os.path.relpath(e.path, root).replace(os.sep, "/"), st.st_size, st.st_mtime_ns
+
+
+def _ffprobe(path: str) -> dict:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+        capture_output=True, timeout=60, check=False,
+    )
+    if out.returncode:
+        raise RuntimeError(out.stderr.decode("utf-8", "replace").strip()[:300] or "ffprobe failed")
+    return json.loads(out.stdout)
+
+
+def _probe_audio(path: str, row: dict) -> None:
+    j = _ffprobe(path)
+    fmt = j.get("format", {})
+    tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
+    for s in j.get("streams", []):
+        if s.get("codec_type") == "audio":
+            row["channels"] = s.get("channels")
+            row["format_long"] = s.get("codec_long_name") or s.get("codec_name")
+            tags.update({k.lower(): v for k, v in (s.get("tags") or {}).items()})
+            break
+    row.update(decoder="audio", format=row["ext"], duration=float(fmt.get("duration") or 0) or None,
+               title=tags.get("title"), artist=tags.get("artist"), released=tags.get("date"),
+               message=tags.get("comment"))
+
+
+def _probe_openmpt(data: bytes, row: dict) -> None:
+    i = openmpt.probe(data)
+    names = [n for n in i.sample_names + i.instrument_names if n.strip()]
+    row.update(decoder="openmpt", format=i.type or row["ext"], format_long=i.type_long, tracker=i.tracker,
+               title=i.title, artist=i.artist, released=i.date, message=i.message,
+               names_text="\n".join(names), channels=i.channels, subsongs=i.subsongs, duration=i.duration,
+               extra=json.dumps({"subsong_durations": [round(d, 2) for d in i.subsong_durations]})
+               if i.subsongs > 1 else None)
+
+
+def _probe_gme(data: bytes, row: dict) -> None:
+    tracks = gme.probe(data)
+    if not tracks:
+        raise gme.GmeError("no tracks")
+    t = tracks[0]
+    row.update(decoder="gme", format=row["ext"], format_long=t.system, title=t.game, artist=t.author,
+               released=t.copyright, message=t.comment, subsongs=len(tracks),
+               duration=t.duration if t.length_known else None,
+               extra=json.dumps({"tracks": [{"song": x.song, "duration": x.duration if x.length_known else None}
+                                            for x in tracks]}))
+
+
+def _probe_header(kind: str, fn, data: bytes, row: dict, fmt_long: str) -> None:
+    h = fn(data)
+    row.update(decoder=kind, format=row["ext"], format_long=fmt_long, title=h.title, artist=h.artist,
+               released=h.released, subsongs=h.subsongs, start_subsong=h.start_subsong,
+               duration=h.duration or None, extra=json.dumps(h.extra) if h.extra else None)
+
+
+HEADER_PROBES = {
+    "sid": ("sid", simple.sid, "Commodore 64 SID"),
+    "psid": ("sid", simple.sid, "Commodore 64 SID"),
+    "ym": ("ym", simple.ym, "YM (AY-3-8910 register dump)"),
+    "sc68": ("sc68", simple.sc68, "SC68 (Atari ST)"),
+    "ahx": ("ahx", simple.ahx, "AHX (Amiga)"),
+    "hvl": ("ahx", simple.ahx, "HivelyTracker"),
+}
+
+
+def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
+    path = os.path.join(str(src.path), relpath)
+    ext = _ext(relpath)
+    row = dict(source=src.name, relpath=relpath, size=size, mtime=mtime, md5=None, ext=ext,
+               decoder="none", error=None, format=ext, format_long=None, tracker=None, title=None,
+               artist=None, released=None, message=None, names_text=None, channels=None, subsongs=1,
+               start_subsong=0, duration=None, extra=None, scanned_at=int(time.time()))
+    try:
+        if src.kind == "renders" or ext in AUDIO_EXTS:
+            if src.kind != "renders":
+                with open(path, "rb") as f:
+                    row["md5"] = hashlib.md5(f.read(MAX_FILE)).hexdigest()
+            _probe_audio(path, row)
+            return row
+        with open(path, "rb") as f:
+            data = f.read(MAX_FILE)
+        row["md5"] = hashlib.md5(data).hexdigest()
+        errors = []
+        attempts = []
+        if ext in gme.EXTENSIONS:
+            attempts.append(lambda: _probe_gme(data, row))
+        if ext in MIDI_EXTS:
+            attempts.append(lambda: _probe_header("midi", simple.midi, data, row, "Standard MIDI"))
+        if ext in HEADER_PROBES and ext not in ("ahx", "hvl"):
+            attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
+        attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
+        if ext in ("ahx", "hvl"):
+            attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
+        for attempt in attempts:
+            try:
+                attempt()
+                return row
+            except Exception as e:  # noqa: BLE001 - every decoder has its own error type
+                errors.append(str(e) or type(e).__name__)
+        row["error"] = "; ".join(dict.fromkeys(errors))[:500]
+    except Exception as e:  # noqa: BLE001
+        row["error"] = f"{type(e).__name__}: {e}"[:500]
+    return row
+
+
+COLUMNS = ["source", "relpath", "size", "mtime", "md5", "ext", "decoder", "error", "format", "format_long",
+           "tracker", "title", "artist", "released", "message", "names_text", "channels", "subsongs",
+           "start_subsong", "duration", "extra", "scanned_at"]
+UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(COLUMNS))}) "
+          f"ON CONFLICT(source, relpath) DO UPDATE SET "
+          + ",".join(f"{c}=excluded.{c}" for c in COLUMNS[2:]))
+
+
+def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None) -> dict:
+    con = db.connect(cfg.db_path)
+    stats = {}
+    for src in cfg.sources:
+        if only and src.name not in only:
+            continue
+        if not src.path.is_dir():
+            print(f"[{src.name}] missing: {src.path}", file=sys.stderr)
+            continue
+        t0 = time.time()
+        known = {r["relpath"]: (r["size"], r["mtime"])
+                 for r in con.execute("SELECT relpath, size, mtime FROM files WHERE source=?", (src.name,))}
+        seen, todo = set(), []
+        for rel, size, mtime in walk(src):
+            seen.add(rel)
+            if full or known.get(rel) != (size, mtime):
+                todo.append((rel, size, mtime))
+        if limit:
+            todo = todo[:limit]
+        gone = [r for r in known if r not in seen] if not limit else []
+        print(f"[{src.name}] {len(seen)} files, {len(todo)} to read, {len(gone)} gone "
+              f"(listed in {time.time() - t0:.0f}s)", flush=True)
+        for i in range(0, len(gone), 500):
+            con.executemany("DELETE FROM files WHERE source=? AND relpath=?", [(src.name, r) for r in gone[i:i + 500]])
+        done = failed = 0
+        t1 = last = time.time()
+        with ThreadPoolExecutor(cfg.scan_threads) as ex:
+            for row in ex.map(lambda a: probe_file(src, *a), todo):
+                con.execute(UPSERT, [row[c] for c in COLUMNS])
+                done += 1
+                failed += row["decoder"] == "none"
+                if time.time() - last > 10 or done == len(todo):
+                    con.commit()
+                    last = time.time()
+                    rate = done / max(last - t1, 1e-6)
+                    eta = (len(todo) - done) / rate if rate else 0
+                    print(f"[{src.name}] {done}/{len(todo)}  {rate:.0f}/s  eta {eta / 60:.0f} min  "
+                          f"unreadable {failed}", flush=True)
+        con.commit()
+        stats[src.name] = dict(files=len(seen), read=done, unreadable=failed, removed=len(gone),
+                               seconds=round(time.time() - t0))
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('last_scan', ?)", (str(int(time.time())),))
+    con.commit()
+    con.close()
+    return stats

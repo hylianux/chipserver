@@ -1,0 +1,60 @@
+import struct
+
+from chipserver.classify import find_composer, keygen_title
+from chipserver.decoders import simple
+
+
+def test_keygen_title_strips_group_prefix():
+    assert keygen_title("AGAiN", "AGAiN/AGAiN - AutoShutdown kg.xm") == "AutoShutdown kg"
+    assert keygen_title("FFF", "FFF/FFF - 1Click DVD Copy Pro 3.0.1.9 crk.mod") == "1Click DVD Copy Pro 3.0.1.9 crk"
+    assert keygen_title("X", "X/no prefix here kg.xm") == "no prefix here kg"
+
+
+def test_composer_from_artist_field_wins():
+    assert find_composer("Purple Motion", "composed by someone else", None) == ("Purple Motion", "artist-field")
+
+
+def test_composer_strong_phrase_across_sample_names():
+    names = "Bassdrum\nHihat\ncomposed by maktone/\ncls.sst.sac.flt !"
+    assert find_composer(None, None, names) == ("maktone", "names")
+
+
+def test_composer_ignores_rippers_and_covers():
+    assert find_composer(None, None, "Extracted by Rav3n\nFor KeygenMusic.net") == (None, None)
+    assert find_composer(None, None, "As played by Metallica") == (None, None)
+
+
+def test_composer_trailing_of_is_dropped():
+    assert find_composer(None, None, "music by pink of\nabyss")[0] in ("pink", "pink of abyss")
+
+
+def test_composer_stopwords():
+    assert find_composer(None, "greetings by everyone", None) == (None, None)
+
+
+def _psid(name=b"Loadsafun", author=b"Tomas Danko", songs=5, start=4):
+    h = bytearray(0x7C)
+    h[0:4] = b"PSID"
+    h[4:6] = struct.pack(">H", 2)
+    h[0x0E:0x12] = struct.pack(">HH", songs, start)
+    h[0x16:0x16 + len(name)] = name
+    h[0x36:0x36 + len(author)] = author
+    return bytes(h)
+
+
+def test_sid_header():
+    i = simple.sid(_psid())
+    assert (i.title, i.artist, i.subsongs, i.start_subsong) == ("Loadsafun", "Tomas Danko", 5, 3)
+
+
+def _midi(ticks=960, tempo=500000):
+    # format 0, 1 track, 480 ticks/quarter; set tempo, a note, end of track after `ticks`
+    trk = (b"\x00\xff\x51\x03" + tempo.to_bytes(3, "big") + b"\x00\xff\x03\x04Song"
+           + b"\x00\x90\x40\x40" + bytes([0x87, 0x40]) + b"\x80\x40\x00" + b"\x00\xff\x2f\x00")
+    return b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) + b"MTrk" + struct.pack(">I", len(trk)) + trk
+
+
+def test_midi_duration_and_title():
+    i = simple.midi(_midi())
+    assert i.title == "Song"
+    assert abs(i.duration - 1.0) < 1e-6   # 960 ticks at 480 tpq, 120 bpm = 2 beats = 1 s

@@ -1,0 +1,22 @@
+# Copy to chipserver.toml (or point CHIPSERVER_CONFIG at it). Sources are only ever read.
+data_dir = "./data"      # catalog.db and (later) the render cache
+scan_threads = 16        # parallel reads; NFS likes 16
+
+[[source]]
+name = "keygen"          # stable id: part of every track id, don't rename after the first scan
+label = "Keygen & crack intros"
+path = "/storage/nfs/Media/Music/Archival/chiptunes"
+kind = "keygen"          # one folder per cracking group; artist = the group
+
+[[source]]
+name = "modcollection"
+label = "modCollection"
+path = "/storage/nfs/Media/Music/Archival/modCollection"
+kind = "collection"
+
+[[source]]
+name = "keygen-renders"
+label = "Winamp renders of the keygen tunes"
+path = "/storage/nfs/Media/Music/chiptunes"
+kind = "renders"
+renders_of = "keygen"    # matched by group folder + file name; used for formats we can't synthesize
