@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import db, tools, unwrap
 from .config import Config, Source
-from .decoders import gme, openmpt, simple
+from .decoders import gme, openmpt, simple, xmp
 
 AUDIO_EXTS = {"mp3", "ogg", "opus", "wav", "flac", "m4a", "aac", "wma"}
 MIDI_EXTS = {"mid", "midi", "rmi", "kar"}
@@ -96,6 +96,13 @@ def _probe_openmpt(data: bytes, row: dict) -> None:
                names_text="\n".join(names), channels=i.channels, subsongs=i.subsongs, duration=i.duration,
                extra=json.dumps({"subsong_durations": [round(d, 2) for d in i.subsong_durations]})
                if i.subsongs > 1 else None)
+
+
+def _probe_xmp(data: bytes, row: dict) -> None:
+    i = xmp.probe(data)
+    row.update(decoder="xmp", format=row["ext"], format_long=i.type, title=i.title or None, message=i.comment,
+               names_text="\n".join(n for n in i.sample_names if n.strip()) or None,
+               channels=i.channels, subsongs=1, duration=i.duration or None)
 
 
 def _probe_gme(data: bytes, row: dict) -> None:
@@ -250,6 +257,8 @@ def _probe_data(path: str, ext: str, data: bytes, row: dict) -> list[str]:
     if ext in HEADER_PROBES and ext not in ("ahx", "hvl", "sc68"):
         attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
     attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
+    if ext not in AUDIO_EXTS and xmp.available():
+        attempts.append(lambda: _probe_xmp(data, row))  # then libxmp: old MED, packed Amiga modules, …
     if ext in ("ahx", "hvl"):
         attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
     for attempt in attempts:

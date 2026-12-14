@@ -20,7 +20,7 @@ ARG GID=1000
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv ca-certificates \
-      ffmpeg libopenmpt0t64 libgme0 libsidplayfp6 fluidsynth fluid-soundfont-gm \
+      ffmpeg libopenmpt0t64 libgme0 libxmp4 libsidplayfp6 fluidsynth fluid-soundfont-gm \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=native /src/native/sidpcm /src/native/hvlpcm /src/native/sc68pcm /src/native/depack /usr/local/bin/
 

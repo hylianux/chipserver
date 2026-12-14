@@ -1,6 +1,7 @@
 """PCM producers run as child processes: raw s16le stereo at 48 kHz on stdout, piped into ffmpeg.
 
     python -m chipserver.pcm gme <file> <track> <seconds> <fade 0|1>
+    python -m chipserver.pcm xmp <file> <seconds>          (libxmp; stops at the module's end)
 
 Kept in their own process so a misbehaving emulator can't stall or crash the server.
 """
@@ -59,12 +60,33 @@ def gme(path: str, track: int, seconds: float, fade: bool) -> int:
         lib.gme_delete(emu)
 
 
+def xmp(path: str, seconds: float) -> int:
+    from .decoders import xmp as x
+    try:
+        mod = x.Module(open(path, "rb").read())
+    except x.XmpError as e:
+        print(e, file=sys.stderr)
+        return 1
+    left = int(seconds * RATE) * 4                 # bytes
+    out = sys.stdout.buffer
+    with mod:
+        for chunk in mod.pcm(RATE):
+            out.write(chunk[:left])
+            left -= len(chunk)
+            if left <= 0:
+                break
+    out.flush()
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 5 or argv[0] != "gme":
-        print(__doc__, file=sys.stderr)
-        return 2
-    _, path, track, seconds, fade = argv[:5]
-    return gme(path, int(track), float(seconds), fade == "1")
+    if len(argv) >= 5 and argv[0] == "gme":
+        _, path, track, seconds, fade = argv[:5]
+        return gme(path, int(track), float(seconds), fade == "1")
+    if len(argv) >= 3 and argv[0] == "xmp":
+        return xmp(argv[1], float(argv[2]))
+    print(__doc__, file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

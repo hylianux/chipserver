@@ -18,7 +18,7 @@ if [ "${1:-}" != "--no-apt" ]; then
   apt-get update
   # libopenmpt's package name differs by release (libopenmpt0t64 on Debian 13 / Ubuntu 24.04+).
   OPENMPT=$(apt-cache show libopenmpt0t64 >/dev/null 2>&1 && echo libopenmpt0t64 || echo libopenmpt0)
-  apt-get install -y --no-install-recommends python3 python3-venv ffmpeg "$OPENMPT" libgme0 \
+  apt-get install -y --no-install-recommends python3 python3-venv ffmpeg "$OPENMPT" libgme0 libxmp4 \
     fluidsynth fluid-soundfont-gm g++ make pkg-config libsidplayfp-dev zlib1g-dev
 fi
 

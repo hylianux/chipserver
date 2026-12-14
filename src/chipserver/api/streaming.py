@@ -26,6 +26,7 @@ from pathlib import Path
 from starlette.responses import FileResponse, Response, StreamingResponse
 
 from .. import tools
+from ..decoders import xmp
 
 log = logging.getLogger("chipserver.render")
 
@@ -55,7 +56,7 @@ class NotPlayable(Exception):
 @dataclass
 class Plan:
     """How to make audio for one track."""
-    tag: str                          # openmpt | file | gme | sid | midi (part of the cache key)
+    tag: str                          # openmpt | file | gme | xmp | sid | hvl | sc68 | midi (part of the cache key)
     input_args: list[str]             # ffmpeg input arguments
     path: str                         # the file read (module, recording, ...)
     producer: list[str] | None = None # command writing raw PCM to stdout, piped to ffmpeg
@@ -104,6 +105,7 @@ class Renderers:
         return (f"sid: {self.sidpcm or 'missing (build native/sidpcm)'}; "
                 f"ahx/hvl: {self.hvlpcm or 'missing (build native/hvlpcm)'}; "
                 f"sc68: {self.sc68pcm or 'missing (build native/sc68pcm)'}; "
+                f"libxmp: {'yes' if xmp.available() else 'missing (libxmp4)'}; "
                 f"midi: {self.fluidsynth or 'fluidsynth missing'} + {self.soundfont or 'no soundfont'}")
 
     def plan(self, track, file_path: str, render_path: str | None) -> Plan:
@@ -119,6 +121,9 @@ class Renderers:
         if recording and (pb in self.prefer_recordings or pb == "render"):
             return recording
         pcm = lambda ch: ["-f", "s16le", "-ar", str(RATE), "-ac", str(ch), "-i", "pipe:0"]
+        if pb == "xmp":
+            return Plan("xmp", pcm(2), file_path, filters=fade, producer=[
+                sys.executable, "-m", "chipserver.pcm", "xmp", file_path, f"{seconds:.2f}"])
         if pb == "gme":
             return Plan("gme", pcm(2), file_path, producer=[
                 sys.executable, "-m", "chipserver.pcm", "gme", file_path, str(sub), f"{seconds:.2f}", "0" if known else "1"])

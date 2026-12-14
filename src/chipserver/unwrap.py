@@ -113,15 +113,28 @@ def store(data_dir, md5: str, relpath: str, u: Unwrapped) -> str:
     """Write an unwrapped file to the cache, named after the inner file (or the file itself)."""
     folder = os.path.join(str(data_dir), "unwrapped", md5[:2], md5)
     name = re.sub(r"[^\w.\- ]+", "_", u.name or os.path.basename(relpath)).strip(". ") or "unwrapped"
-    os.makedirs(folder, exist_ok=True)
+    _makedirs(folder)
     for old in os.listdir(folder):
         if old != name:
             os.remove(os.path.join(folder, old))
     tmp = os.path.join(folder, f".{name}.part")
     with open(tmp, "wb") as f:
         f.write(u.data)
+    os.chmod(tmp, 0o644)
     os.replace(tmp, os.path.join(folder, name))
     return os.path.join(folder, name)
+
+
+def _makedirs(folder: str) -> None:
+    """makedirs with explicit modes: libxmp briefly sets a 0177 umask while it depacks (for its
+    temp files), and the scanner's threads can create folders inside that window."""
+    missing = []
+    while folder and not os.path.isdir(folder):
+        missing.append(folder)
+        folder = os.path.dirname(folder)
+    for d in reversed(missing):
+        os.makedirs(d, exist_ok=True)
+        os.chmod(d, 0o755)
 
 
 def cached(data_dir, md5: str, relpath: str, source_path: str) -> str | None:

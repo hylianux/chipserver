@@ -58,6 +58,7 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | playback | formats | how |
 |---|---|---|
 | openmpt | mod xm it s3m mptm mtm med 669 dbm mdl mo3 fc13/14 sfx … (68 extensions) | ffmpeg `-f libopenmpt` (subsong option) |
+| xmp | modules libopenmpt refuses: old MED (2-3), packed Amiga modules (NoisePacker, The Player 4.x, …) | `python -m chipserver.pcm xmp` (libxmp via ctypes, amplification 1, volume 75: about libopenmpt's loudness) → raw PCM → ffmpeg. The scanner tries libxmp only after libopenmpt fails |
 | gme | nsf spc vgm gbs hes kss ay sap | `python -m chipserver.pcm gme` (libgme via ctypes) → raw PCM → ffmpeg |
 | sid | sid | `native/sidpcm` (a 100-line libsidplayfp program, builds against 2.x and 3.x) → raw PCM → ffmpeg; no ROMs, so RSID tunes fail |
 | hvl | ahx, hvl | `native/hvlpcm`: the HivelyTracker replayer (bundled in `native/hivelytracker/`, unmodified, BSD-3-Clause) → raw PCM → ffmpeg. The scanner runs `hvlpcm --info` for the title, subsongs and where each subsong ends |
@@ -66,7 +67,7 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
 | render | v2m, hsc, rad, d00, amd, bp, ym, the SAPs libgme can't read | the matching Winamp recording |
 | (unwrapped) | modules inside a zip, an Amiga packer (XPK, PowerPacker, …), an LHA archive or a Mac AppleSingle envelope | see "Wrapped files" below; then played like any module |
-| none | ~18 broken modules (truncated, garbled, The Player 4.x, MED 3/4, executables); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
+| none | 8 modules: damaged beyond repair (mozartsonatenr1, dng_slot), formats nothing here reads (mystical_ninja ×2 "MMF1", dylandog "ST1.3 ModuleINFO", c_u_t), and an Amiga program (musicci); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
 
 **Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
 says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
@@ -227,6 +228,22 @@ so chipserver does the same:
 - Streaming uses that copy (remade from the source file if the cache was cleared). The source
   file is never changed, and a raw download still sends it as it is on disk. The web player plays
   these through the server, since its in-browser libopenmpt fetches the raw download.
-- Of the 11 wrapped files, 10 play; `defekt40.mod` unpacks to a "The Player 4.1A" module, which
-  libopenmpt does not read.
+- All 11 wrapped files play; `defekt40.mod` unpacks to a "The Player 4.1A" module, which libxmp
+  plays.
+
+## Repaired files
+
+Five modules in the collection were damaged in ways that could be undone; the repaired files
+replaced the originals in the source folder (with the user's go-ahead), and the originals are kept
+in `data/originals/` in the same folder layout. Each repair was checked by structure (pattern data
+parses exactly, sizes add up) and by rendering:
+
+- `c/cola.s3m` (the Mod Archive's copy is damaged the same way): some 0x00 bytes had become 0x82;
+  fixed the title, pattern count, flags, reserved bytes, channel 1 and two instrument fields.
+- `w/wandering_wolves.xm`: 9 stray leading bytes, three wrong pattern sizes, and 11 empty cells
+  missing from the end of pattern 6.
+- `b/braind.mod`: a Mac→DOS text conversion had added 0x0a after every 0x0d (554 times).
+- `d/debol97-msx3.mod`: the "M.K." signature was overwritten.
+- `j/jazztry.mod` (and its duplicate `jazztry_1.mod`): song length and order list zeroed; the order
+  is now pattern 0, pattern 1 (the original order is lost).
 

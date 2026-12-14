@@ -30,7 +30,7 @@ UNKNOWN_ARTIST = "Unknown Artist"
 
 # How each decoder will play (milestone 3); 'render' = only via a matching recording.
 PLAYBACK = {"openmpt": "openmpt", "gme": "gme", "sid": "sid", "midi": "midi", "hvl": "hvl", "sc68": "sc68",
-            "audio": "direct"}
+            "xmp": "xmp", "audio": "direct"}
 
 _TAG_RE = re.compile(r"\s+(kg|keygen|crk|crack|trn|trainer|intro|patch|installer|loader|dox|unp|cr)\.?$", re.I)
 
@@ -244,7 +244,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
             dur = 0.0
         known = dur > 0
-        if not f["duration"] and playback in ("gme", "sid", "hvl", "sc68") and dur > LOOP_CAP:
+        if not f["duration"] and playback in ("gme", "sid", "hvl", "sc68", "xmp") and dur > LOOP_CAP:
             # a looping tune whose only length is a long recording (Winamp left running):
             # emulate a few minutes and fade out instead
             dur, known = LOOP_PLAY, False

@@ -38,5 +38,5 @@ Bundled unmodified, each with its licence and a README naming the exact source a
 | `native/hivelytracker/` | HivelyTracker replayer by Pete Gordon; used by `native/hvlpcm` | BSD-3-Clause |
 | `src/chipserver/web/vendor/libopenmpt/` | libopenmpt 0.8.10 WebAssembly build by the OpenMPT developers; used by the web player | BSD-3-Clause (bundled parts: see its `licenses/`) |
 
-At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme,
+At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme, libxmp,
 libsidplayfp, FluidSynth with the FluidR3 GM soundfont, and ffmpeg.
