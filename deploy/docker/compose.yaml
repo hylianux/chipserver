@@ -1,0 +1,23 @@
+# docker compose -f deploy/docker/compose.yaml up -d   (from the repo root)
+# Host paths come from deploy/docker/.env (copy .env.example).
+services:
+  chipserver:
+    build:
+      context: ../..
+      args:
+        UID: ${CHIPSERVER_UID:-1000}
+        GID: ${CHIPSERVER_GID:-1000}
+    image: chipserver:latest
+    container_name: chipserver
+    restart: unless-stopped
+    ports:
+      - "${CHIPSERVER_PORT:-4533}:4533"
+    volumes:
+      - ./chipserver.toml:/config/chipserver.toml:ro
+      - chipserver-data:/data
+      - ${KEYGEN_DIR}:/music/keygen:ro
+      - ${MODCOLLECTION_DIR}:/music/modcollection:ro
+      - ${KEYGEN_RENDERS_DIR}:/music/keygen-renders:ro
+
+volumes:
+  chipserver-data:

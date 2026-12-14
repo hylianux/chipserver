@@ -1,0 +1,18 @@
+[Unit]
+Description=chiptune-server: scan the music folders for new and changed files
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=chipserver
+Group=chipserver
+Environment=CHIPSERVER_CONFIG=/etc/chipserver/chipserver.toml PYTHONUNBUFFERED=1
+ExecStart=/opt/chipserver/venv/bin/chipserver scan
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths=/var/lib/chipserver
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true

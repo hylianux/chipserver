@@ -1,0 +1,59 @@
+# Deploying chiptune-server
+
+Two ways, same code: a Docker container, or a bare-metal install (a VM or Proxmox LXC).
+Both target Debian 13 packages (ffmpeg with libopenmpt, libopenmpt 0.7, libgme).
+
+The music folders are always mounted or bound **read-only**; the server writes only its catalog
+and render cache (`/data` in Docker, `/var/lib/chipserver` bare-metal).
+
+> Status: milestone 1. `scan`, `classify` and `stats` work; `serve` (the Subsonic API and web
+> UI) arrives with milestone 2, so the long-running service won't start until then.
+
+## Docker
+
+```sh
+cd deploy/docker
+cp .env.example .env            # set the three host folders, port, uid/gid
+docker compose build
+docker compose run --rm chipserver scan     # first scan; later ones only read changed files
+docker compose up -d                        # (milestone 2+) serve on port 4533
+```
+
+- `chipserver.toml` next to `compose.yaml` is the in-container config; source paths there are
+  the mount points (`/music/...`), not host paths.
+- The uid/gid in `.env` must be able to read the music folders.
+- Rescans: run `docker compose run --rm chipserver scan` from host cron, e.g. nightly.
+- Podman works the same (`podman compose`, or `podman run` with the same mounts; rootless needs
+  `--userns=keep-id`).
+
+## Bare metal / LXC
+
+On Debian 13+ or Ubuntu 24.04+, from a checkout of this repo:
+
+```sh
+sudo ./deploy/install.sh          # installs packages, /opt/chipserver, user "chipserver"
+sudoedit /etc/chipserver/chipserver.toml      # set the source paths
+sudo systemctl start chipserver-scan          # first scan (journalctl -fu chipserver-scan)
+sudo systemctl enable --now chipserver        # (milestone 2+) the server, port 4533
+```
+
+- Upgrade: `git pull && sudo ./deploy/install.sh`. Config and catalog are kept.
+- `chipserver-scan.timer` rescans nightly at about 04:30.
+- The services run sandboxed: the whole filesystem is read-only to them except
+  `/var/lib/chipserver`.
+
+### Proxmox LXC notes
+
+- Template: Debian 13 (unprivileged is fine).
+- Give the container the music read-only with a bind mount, e.g. in
+  `/etc/pve/lxc/<id>.conf`: `mp0: /zfs-main/files/Media/Music,mp=/music,ro=1`
+  and point the config's source paths at `/music/...`.
+- In an unprivileged container, host uids are shifted by 100000, so the files must be
+  world-readable (or the uid mapped) for the `chipserver` user to read them.
+- Scanning next to the ZFS pool is much faster than the 33 minutes it takes over NFS.
+
+## Known differences from a newer libopenmpt
+
+Debian's libopenmpt 0.7 can't load Future Composer (fc13/fc14) files, which 0.8 can. On Debian
+those 20 keygen tunes play from their Winamp renders instead. Building libopenmpt 0.8 into the
+image is an option if more of these turn up.

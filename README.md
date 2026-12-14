@@ -3,7 +3,7 @@
 A Subsonic/OpenSubsonic server for tracker modules and chiptunes. It indexes the original files
 and renders audio on demand, so Feishin, SOFA King and other Subsonic clients can play them.
 
-Status: milestone 1 (scanner and catalog). See [docs/design.md](docs/design.md).
+Status: milestone 1 (scanner and catalog). See [docs/design.md](docs/design.md); for Docker and bare-metal/LXC installs see [deploy/README.md](deploy/README.md).
 
 ## Run
 

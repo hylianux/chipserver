@@ -1,0 +1,20 @@
+[Unit]
+Description=chiptune-server (Subsonic API for modules and chiptunes)
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+User=chipserver
+Group=chipserver
+Environment=CHIPSERVER_CONFIG=/etc/chipserver/chipserver.toml PYTHONUNBUFFERED=1
+ExecStart=/opt/chipserver/venv/bin/chipserver serve
+Restart=on-failure
+# The music folders are only read; only the catalog/cache folder is writable.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/chipserver
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

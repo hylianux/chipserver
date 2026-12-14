@@ -91,8 +91,8 @@ paths; stars and playlists come later, or as harmless empty answers.
 
 ## Open decisions (the user's call)
 
-- Deployment target (Docker on the Proxmox host, or something else) and where the sources are
-  mounted read-only there. Scanning next to the ZFS pool will be much faster than over NFS.
+- Deployment: both a Docker image and a bare-metal/LXC install (decided 2026-12-13; see
+  `deploy/README.md`). Which host runs it, and the read-only mount paths there, are still open.
 - Auth: one user from the config (Subsonic token auth needs the plain password server-side), or
   open on the LAN.
 - MIDI soundfont, and whether 867 AHX/HVL modules justify building the Hively replayer.

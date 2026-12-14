@@ -1,0 +1,8 @@
+.git
+.venv
+data
+chipserver.toml
+**/__pycache__
+tests
+docs
+deploy
