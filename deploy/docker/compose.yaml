@@ -10,6 +10,10 @@ services:
     image: chipserver:latest
     container_name: chipserver
     restart: unless-stopped
+    environment:
+      # a Subsonic login, in addition to any [[user]] in chipserver.toml
+      CHIPSERVER_USER: ${CHIPSERVER_USER:-}
+      CHIPSERVER_PASSWORD: ${CHIPSERVER_PASSWORD:-}
     ports:
       - "${CHIPSERVER_PORT:-4533}:4533"
     volumes:

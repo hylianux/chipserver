@@ -44,6 +44,17 @@ def cmd_stats(cfg, args):
         print(f"  {r['n']:6}  {r['album']}")
 
 
+def cmd_serve(cfg, args):
+    import logging
+
+    import uvicorn
+
+    from .api.app import create_app
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    uvicorn.run(create_app(cfg), host=args.host or cfg.host, port=args.port or cfg.port,
+                log_level="info", access_log=args.access_log, proxy_headers=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="chipserver")
     ap.add_argument("-c", "--config", help="TOML config (default: $CHIPSERVER_CONFIG or ./chipserver.toml)")
@@ -56,6 +67,11 @@ def main(argv=None):
     s.set_defaults(fn=cmd_scan)
     sub.add_parser("classify", help="rebuild tracks/artists/albums from the catalog (no file reads)").set_defaults(fn=cmd_classify)
     sub.add_parser("stats", help="catalog summary").set_defaults(fn=cmd_stats)
+    s = sub.add_parser("serve", help="run the Subsonic API server")
+    s.add_argument("--host")
+    s.add_argument("--port", type=int)
+    s.add_argument("--access-log", action="store_true")
+    s.set_defaults(fn=cmd_serve)
     args = ap.parse_args(argv)
     cfg = config.load(args.config)
     args.fn(cfg, args)

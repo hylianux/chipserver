@@ -1,0 +1,142 @@
+"""End to end: scan a tiny synthetic library, then call the API like SOFA King and Feishin do."""
+
+import hashlib
+import json
+import shutil
+import struct
+import subprocess
+
+import pytest
+from starlette.testclient import TestClient
+
+from chipserver import classify, config, db, scanner
+from chipserver.api.app import create_app
+
+
+def make_mod(title: str, sample_name: str = "") -> bytes:
+    """A minimal 4-channel ProTracker module: one pattern, one note, 64 rows (7.68 s)."""
+    head = title.encode()[:20].ljust(20, b"\0")
+    samples = b""
+    for i in range(31):
+        name = (sample_name if i == 0 else "").encode()[:22].ljust(22, b"\0")
+        length = 16 if i == 0 else 0   # in words
+        samples += name + struct.pack(">HBBHH", length, 0, 64, 0, 1)
+    pattern = bytearray(64 * 4 * 4)
+    pattern[0:4] = bytes([0x10, 0xD6, 0x00, 0x00])   # sample 1, period 214 on row 0
+    return head + samples + bytes([1, 127]) + bytes(128) + b"M.K." + bytes(pattern) + bytes(range(32))
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    root = tmp_path_factory.mktemp("lib")
+    kg = root / "keygen" / "TestGroup"
+    kg.mkdir(parents=True)
+    (kg / "TestGroup - Some App 1.0 kg.mod").write_bytes(make_mod("keygen tune", "music by Hubbard"))
+    col = root / "collection" / "a"
+    col.mkdir(parents=True)
+    (col / "alpha.mod").write_bytes(make_mod("alpha song", "composed by Tester/Group"))
+    (col / "alpha-copy.mod").write_bytes(make_mod("alpha song", "composed by Tester/Group"))  # duplicate
+    cfg_path = root / "chipserver.toml"
+    cfg_path.write_text(f"""
+data_dir = "{root / 'data'}"
+[[user]]
+name = "u"
+password = "secret"
+[[source]]
+name = "keygen"
+path = "{root / 'keygen'}"
+kind = "keygen"
+[[source]]
+name = "col"
+label = "Collection"
+path = "{root / 'collection'}"
+kind = "collection"
+""")
+    cfg = config.load(cfg_path)
+    scanner.scan(cfg)
+    classify.build(db.connect(cfg.db_path), cfg)
+    return TestClient(create_app(cfg))
+
+
+def creds(**extra):
+    s = "abc123"
+    return {"u": "u", "t": hashlib.md5(b"secretabc123").hexdigest(), "s": s, "v": "1.16.1", "c": "test", "f": "json", **extra}
+
+
+def call(client, method, post=False, **params):
+    r = client.post(f"/rest/{method}", data=creds(**params)) if post else client.get(f"/rest/{method}.view", params=creds(**params))
+    assert r.status_code == 200
+    return r.json()["subsonic-response"]
+
+
+def test_ping_post_form_token(client):
+    r = call(client, "ping", post=True)
+    assert r["status"] == "ok" and r["openSubsonic"] is True and r["type"] == "chipserver"
+
+
+def test_wrong_password(client):
+    r = client.get("/rest/ping", params={"u": "u", "p": "nope", "f": "json"}).json()["subsonic-response"]
+    assert r["error"]["code"] == 40
+
+
+def test_plain_and_enc_password(client):
+    for p in ("secret", "enc:" + b"secret".hex()):
+        assert client.get("/rest/ping", params={"u": "u", "p": p, "f": "json"}).json()["subsonic-response"]["status"] == "ok"
+
+
+def test_browse(client):
+    arts = call(client, "getArtists")["artists"]["index"]
+    names = {a["name"] for i in arts for a in i["artist"]}
+    assert names == {"TestGroup", "Tester"}          # keygen artist = group; handle without /Group
+    folders = call(client, "getMusicFolders")["musicFolders"]["musicFolder"]
+    assert [f["name"] for f in folders] == ["keygen", "Collection"]
+    kg = call(client, "search3", post=True, query="", albumCount=10, songCount=0, artistCount=0, musicFolderId=1)
+    album = kg["searchResult3"]["album"][0]
+    assert album["name"] == "TestGroup – Keygen Music"
+    songs = call(client, "getAlbum", id=album["id"])["album"]["song"]
+    assert [s["title"] for s in songs] == ["Some App 1.0 kg"]
+    assert songs[0]["displayComposer"] == "Hubbard" and songs[0]["duration"] == 8
+
+
+def test_duplicates_hidden(client):
+    r = call(client, "search3", query="alpha", songCount=10)
+    assert len(r["searchResult3"]["song"]) == 1
+
+
+def test_star_and_scrobble(client):
+    sid = call(client, "search3", query="", songCount=1)["searchResult3"]["song"][0]["id"]
+    call(client, "star", id=sid)
+    assert len(call(client, "getStarred2")["starred2"]["song"]) == 1
+    call(client, "unstar", id=sid)
+    call(client, "scrobble", post=True, id=sid, submission="true")
+    assert call(client, "getSong", id=sid)["song"]["playCount"] == 1
+
+
+def test_lyrics_show_sample_names(client):
+    sid = call(client, "search3", query="keygen tune", songCount=1)["searchResult3"]["song"][0]["id"]
+    lines = [l["value"] for l in call(client, "getLyricsBySongId", id=sid)["lyricsList"]["structuredLyrics"][0]["line"]]
+    assert "music by Hubbard" in lines
+
+
+def test_xml_default(client):
+    params = {k: v for k, v in creds().items() if k != "f"}
+    r = client.get("/rest/getGenres", params=params)
+    assert r.headers["content-type"].startswith("application/xml") and 'status="ok"' in r.text
+
+
+def test_cover_png(client):
+    r = client.get("/rest/getCoverArt", params=creds(id="al-x", size=64))
+    assert r.headers["content-type"] == "image/png" and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.mark.skipif(not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_stream_renders_audio(client, tmp_path):
+    sid = call(client, "search3", query="alpha", songCount=1)["searchResult3"]["song"][0]["id"]
+    for fmt, codec in (("raw", "opus"), ("mp3", "mp3")):
+        r = client.get("/rest/stream", params=creds(id=sid, format=fmt))
+        assert r.status_code == 200 and r.headers["content-type"].startswith("audio/")
+        out = tmp_path / f"s.{fmt}"
+        out.write_bytes(r.content)
+        probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)],
+                                          capture_output=True, text=True).stdout)
+        assert probe["streams"][0]["codec_name"] == codec

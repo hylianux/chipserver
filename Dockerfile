@@ -31,5 +31,6 @@ USER chipserver
 VOLUME ["/data"]
 EXPOSE 4533
 ENTRYPOINT ["chipserver"]
-# `serve` arrives with milestone 2; until then run `scan` / `stats` (see deploy/README.md).
+HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \
+  CMD python3 -c "import urllib.request,sys; sys.exit(0 if b'chipserver' in urllib.request.urlopen('http://127.0.0.1:4533/').read() else 1)"
 CMD ["serve"]

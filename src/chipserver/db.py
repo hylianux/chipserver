@@ -57,7 +57,44 @@ CREATE TABLE IF NOT EXISTS tracks (
     format          TEXT NOT NULL,        -- shown as the song's suffix
     playback        TEXT NOT NULL,        -- openmpt | gme | sid | midi | direct | render | none
     render_file_id  INTEGER REFERENCES files(id),  -- a matching recording in a renders source
-    dup_of          TEXT                  -- id of the copy we show instead (same md5)
+    dup_of          TEXT,                 -- id of the copy we show instead (same md5)
+    visible         INTEGER NOT NULL,     -- shown by the API: not a duplicate, and playable
+    genre           TEXT NOT NULL,
+    created         INTEGER NOT NULL,     -- file mtime, unix seconds
+    search          TEXT NOT NULL,        -- lowercased title/artist/album/composer/file name
+    sort_rank       INTEGER NOT NULL      -- position in the global title order
+);
+CREATE INDEX IF NOT EXISTS tracks_order ON tracks(visible, sort_rank, source, id);
+CREATE INDEX IF NOT EXISTS tracks_genre ON tracks(genre, sort_rank);
+
+-- Derived from visible tracks by classify.
+CREATE TABLE IF NOT EXISTS albums (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    artist      TEXT NOT NULL,
+    artist_id   TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    song_count  INTEGER NOT NULL,
+    duration    INTEGER NOT NULL,
+    genre       TEXT NOT NULL,
+    created     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS albums_artist ON albums(artist_id);
+CREATE TABLE IF NOT EXISTS artists (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    album_count INTEGER NOT NULL,
+    song_count  INTEGER NOT NULL
+);
+
+-- Per-user state; never touched by scan or classify.
+CREATE TABLE IF NOT EXISTS stars (
+    user TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, starred_at INTEGER NOT NULL,
+    PRIMARY KEY (user, item)
+);
+CREATE TABLE IF NOT EXISTS plays (
+    user TEXT NOT NULL, track TEXT NOT NULL, count INTEGER NOT NULL, last_played INTEGER NOT NULL,
+    PRIMARY KEY (user, track)
 );
 CREATE INDEX IF NOT EXISTS tracks_album ON tracks(album_id);
 CREATE INDEX IF NOT EXISTS tracks_artist ON tracks(artist_id);
@@ -74,5 +111,17 @@ def connect(path: Path) -> sqlite3.Connection:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     con.execute("PRAGMA foreign_keys=ON")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
+    idx = {r[1]: r for r in con.execute("PRAGMA index_list(tracks)")}
+    if idx.get("tracks_order") and len(con.execute("PRAGMA index_info(tracks_order)").fetchall()) != 4:
+        con.execute("DROP INDEX tracks_order")
+    if cols and "sort_rank" not in cols:   # derived table from an older version: rebuilt by classify
+        con.execute("DROP TABLE tracks")
     con.executescript(SCHEMA)
+    return con
+
+
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+    con.row_factory = sqlite3.Row
     return con

@@ -6,8 +6,8 @@ Both target Debian 13 packages (ffmpeg with libopenmpt, libopenmpt 0.7, libgme).
 The music folders are always mounted or bound **read-only**; the server writes only its catalog
 and render cache (`/data` in Docker, `/var/lib/chipserver` bare-metal).
 
-> Status: milestone 1. `scan`, `classify` and `stats` work; `serve` (the Subsonic API and web
-> UI) arrives with milestone 2, so the long-running service won't start until then.
+> Status: milestone 2. The Subsonic API and streaming work; the render cache, native SID /
+> gme / MIDI playback and the web player come in later milestones.
 
 ## Docker
 
@@ -16,7 +16,7 @@ cd deploy/docker
 cp .env.example .env            # set the three host folders, port, uid/gid
 docker compose build
 docker compose run --rm chipserver scan     # first scan; later ones only read changed files
-docker compose up -d                        # (milestone 2+) serve on port 4533
+docker compose up -d                        # serve on port 4533
 ```
 
 - `chipserver.toml` next to `compose.yaml` is the in-container config; source paths there are
@@ -34,7 +34,8 @@ On Debian 13+ or Ubuntu 24.04+, from a checkout of this repo:
 sudo ./deploy/install.sh          # installs packages, /opt/chipserver, user "chipserver"
 sudoedit /etc/chipserver/chipserver.toml      # set the source paths
 sudo systemctl start chipserver-scan          # first scan (journalctl -fu chipserver-scan)
-sudo systemctl enable --now chipserver        # (milestone 2+) the server, port 4533
+sudoedit /etc/chipserver/chipserver.toml      # add a [[user]] for your Subsonic clients
+sudo systemctl enable --now chipserver        # the server, port 4533
 ```
 
 - Upgrade: `git pull && sudo ./deploy/install.sh`. Config and catalog are kept.

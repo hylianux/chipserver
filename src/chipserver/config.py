@@ -30,10 +30,23 @@ class Source:
 
 
 @dataclass
+class User:
+    name: str
+    password: str       # plain: Subsonic token auth (md5(password + salt)) needs it server-side
+    admin: bool = False
+
+
+@dataclass
 class Config:
     data_dir: Path
     sources: list[Source] = field(default_factory=list)
     scan_threads: int = 16
+    host: str = "0.0.0.0"
+    port: int = 4533
+    open: bool = False                 # accept any user name and password (trusted LAN only)
+    users: list[User] = field(default_factory=list)
+    stream_format: str = "opus"        # opus | mp3 | flac | wav
+    stream_bitrate: int = 192          # kbit/s for lossy formats
 
     @property
     def db_path(self) -> Path:
@@ -50,7 +63,15 @@ def load(path: str | os.PathLike | None = None) -> Config:
     data_dir = Path(os.environ.get("CHIPSERVER_DATA") or raw.get("data_dir", "data"))
     if not data_dir.is_absolute():
         data_dir = (base / data_dir).resolve()
-    cfg = Config(data_dir=data_dir, scan_threads=int(raw.get("scan_threads", 16)))
+    srv = raw.get("server", {})
+    cfg = Config(data_dir=data_dir, scan_threads=int(raw.get("scan_threads", 16)),
+                 host=srv.get("host", "0.0.0.0"), port=int(os.environ.get("CHIPSERVER_PORT") or srv.get("port", 4533)),
+                 open=bool(srv.get("open", False)), stream_format=srv.get("stream_format", "opus"),
+                 stream_bitrate=int(srv.get("stream_bitrate", 192)))
+    for u in raw.get("user", []):
+        cfg.users.append(User(name=u["name"], password=str(u["password"]), admin=bool(u.get("admin", False))))
+    if os.environ.get("CHIPSERVER_USER") and os.environ.get("CHIPSERVER_PASSWORD"):
+        cfg.users.append(User(os.environ["CHIPSERVER_USER"], os.environ["CHIPSERVER_PASSWORD"], admin=True))
     for s in raw.get("source", []):
         kind = s.get("kind", "collection")
         if kind not in KINDS:

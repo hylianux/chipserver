@@ -58,3 +58,26 @@ def test_midi_duration_and_title():
     i = simple.midi(_midi())
     assert i.title == "Song"
     assert abs(i.duration - 1.0) < 1e-6   # 960 ticks at 480 tpq, 120 bpm = 2 beats = 1 s
+
+
+def test_prowizard_credit_is_not_the_composer():
+    names = "by Unix\nSamples were DELTA!\nRipped'n'Converted\nwith Pro-Wizard 2.20\n  written by Gryzor!"
+    assert find_composer(None, None, names) == ("Unix", "names")
+
+
+def test_tidy_artist():
+    from chipserver.classify import tidy_artist
+    assert tidy_artist("Purple Motion 1994-95") == "Purple Motion"
+    assert tidy_artist("Purple Motion's works") == "Purple Motion"
+    assert tidy_artist("purple motion-93") == "purple motion"
+    assert tidy_artist("Jogeir (c) 1996") == "Jogeir"
+    assert tidy_artist("4-mat") == "4-mat"
+    assert tidy_artist("Skaven/FC") == "Skaven/FC"
+
+
+def test_handle():
+    from chipserver.classify import handle
+    assert handle("Purple Motion/FC") == "Purple Motion"
+    assert handle("4-mat of anarchy") == "4-mat"
+    assert handle("maktone^superstars") == "maktone"
+    assert handle("Jogeir Liljedahl") == "Jogeir Liljedahl"

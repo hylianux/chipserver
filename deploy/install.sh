@@ -50,4 +50,5 @@ install -m 0644 "$SRC"/deploy/systemd/chipserver.service \
 systemctl daemon-reload
 systemctl enable chipserver-scan.timer >/dev/null
 systemctl start chipserver-scan.timer
-echo "installed. Nightly scan: chipserver-scan.timer. The web/API service (chipserver.service) arrives with milestone 2."
+echo "installed. After the first scan: systemctl enable --now chipserver  (port 4533)."
+echo "Nightly rescans: chipserver-scan.timer. After an upgrade: systemctl restart chipserver"

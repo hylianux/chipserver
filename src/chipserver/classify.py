@@ -23,6 +23,7 @@ import unicodedata
 from .config import Config
 
 DEFAULT_DURATION = 180.0
+ALBUM_CHUNK = 250          # unknown-artist buckets are split into albums of about this size
 UNKNOWN_ARTIST = "Unknown Artist"
 
 # How each decoder will play (milestone 3); 'render' = only via a matching recording.
@@ -52,6 +53,8 @@ _NOT_COMPOSER = {"ripped", "extracted", "extracked", "sampled", "samples", "samp
                  "ported", "uploaded", "played", "distributed", "released", "sung", "performed", "sponsored",
                  "spread", "cracked", "coded", "code", "gfx", "graphics", "logo", "drawn", "presented",
                  "brought", "supplied", "sent", "fixed", "edited", "hacked", "translated", "mastered"}
+# Tool credits that look like composer credits ("Ripped'n'Converted with Pro-Wizard 2.20 written by Gryzor!")
+_TOOL_CREDIT_RE = re.compile(r"(?is)pro-?wi(?:zard|z)\b.{0,60}?\bby\s+\S+")
 _COPY_RE = re.compile(r"(?:\(c\)|©|copyright)\s*(?:\d{2,4}\s*[,/-]?\s*)?(?:by\s+)?" + _NAME, re.I)
 _STOP = {
     "me", "the", "a", "an", "my", "myself", "using", "use", "far", "now", "way", "this", "that", "it",
@@ -88,28 +91,52 @@ def _clean_name(raw: str) -> str | None:
     return name
 
 
+_ARTIST_TAIL_RE = re.compile(
+    r"(?:['’]s\s+(?:works?|tunes?|mods?|modules?)|\s+(?:works?|tunes?)|[\s,(/\-]*(?:\(c\)|©)?\s*'?(?:19|20)?\d\d"
+    r"(?:\s*[-–/]\s*'?(?:19|20)?\d\d)?\)?)\s*$", re.I)
+
+
+def tidy_artist(name: str) -> str:
+    """'Purple Motion 1994-95' / 'Purple Motion's works' / 'foo (c) 1996' -> the bare name."""
+    prev = None
+    name = name.strip()
+    while name != prev:
+        prev = name
+        cut = _ARTIST_TAIL_RE.sub("", name).strip(" .,;:-_/")
+        if len(cut) >= 2:
+            name = cut
+    return name
+
+
+def handle(credit: str) -> str:
+    """Scene credits are 'handle/group' or 'handle of group': artists are grouped by the handle."""
+    h = re.split(r"\s*/\s*|\s+of\s+|\s*\^\s*", credit, maxsplit=1, flags=re.I)[0].strip(" .,-_")
+    return h if len(h) >= 2 else credit
+
+
 def find_composer(artist: str | None, message: str | None, names: str | None) -> tuple[str | None, str | None]:
     if artist and _clean_name(artist.split("\n")[0][:40]) is not None:
-        return artist.strip()[:64], "artist-field"
+        return tidy_artist(artist.split("\n")[0])[:64], "artist-field"
     texts = []
     for text, origin in ((message, "message"), (names, "names")):
         if text:
+            text = _TOOL_CREDIT_RE.sub(" ", text)
             texts.append((text, origin))
             if origin == "names":   # 22-char fragments: also try them joined, so phrases can span lines
                 texts.append((" ".join(l.strip() for l in text.splitlines()), origin))
     for text, origin in texts:
         for m in _STRONG_RE.finditer(text):
             if n := _clean_name(m.group(1)):
-                return n, origin
+                return tidy_artist(n), origin
     for text, origin in texts:
         for m in _BY_RE.finditer(text):
             if (m.group(1) or "").lower() in _NOT_COMPOSER:
                 continue
             if n := _clean_name(m.group(2)):
-                return n, origin
+                return tidy_artist(n), origin
         for m in _COPY_RE.finditer(text):
             if n := _clean_name(m.group(1)):
-                return n, origin
+                return tidy_artist(n), origin
     return None, None
 
 
@@ -183,8 +210,8 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             render_id = renders.get((src.name, norm_key(folder), norm_key(stem)))
         else:
             title = f["title"].strip() if _usable_title(f["title"]) else _stem(f["relpath"])
-            artist = composer or UNKNOWN_ARTIST
-            album = f"{artist} – Modules" if composer else f"{src.label} – {album_letter(f['relpath'])}"
+            artist = handle(composer) if composer else UNKNOWN_ARTIST
+            album = f"{artist} – Modules" if composer else None   # bucketed below
             render_id = None
         playback = PLAYBACK.get(f["decoder"], "none")
         if playback == "none" and render_id:
@@ -196,14 +223,20 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
             dur = 0.0
         known = dur > 0
+        fmt = (f["ext"] or f["format"] or "").lower()
+        if src.kind == "keygen":
+            genre = "Game Music" if artist == "Freedoom" else "Keygen Music"
+        else:
+            genre = f"Tracker: {(f['format'] or fmt).upper()}"
         rows.append(dict(
             id=stable_id(f["source"], f["relpath"], f["start_subsong"]), file_id=f["id"],
             subsong=f["start_subsong"], source=f["source"], title=title[:200], artist=artist,
             composer=composer, composer_from=composer_from, album=album,
-            album_id="al-" + stable_id(f["source"], norm_key(album) or album),
+            bucket=None if album else f"{src.label} – {album_letter(f['relpath'])}",
             artist_id="ar-" + stable_id(norm_key(artist) or artist),
+            genre=genre, created=f["mtime"] // 1_000_000_000, module_title=(f["title"] or "").strip(),
             track_no=None, duration=round(dur if known else DEFAULT_DURATION, 3), duration_known=int(known),
-            format=(f["ext"] or f["format"] or "").lower(), playback=playback, render_file_id=render_id,
+            format=fmt, playback=playback, render_file_id=render_id,
             md5=f["md5"], kind=src.kind, relpath=f["relpath"],
         ))
 
@@ -216,10 +249,55 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         else:
             r["dup_of"] = None
 
-    # track numbers: order inside each album by title
+    for r in rows:
+        r["visible"] = int(r["dup_of"] is None and r["playback"] != "none")
+
+    # one spelling per artist ("purple motion" / "Purple Motion"): the most common, preferring
+    # mixed case; collection albums are named after it
+    spellings: dict[str, dict[str, int]] = {}
+    for r in rows:
+        c = spellings.setdefault(r["artist_id"], {})
+        c[r["artist"]] = c.get(r["artist"], 0) + 1
+    canon = {aid: max(c, key=lambda n: (c[n], n != n.lower(), n != n.upper(), n)) for aid, c in spellings.items()}
+    for r in rows:
+        r["artist"] = canon[r["artist_id"]]
+        if r["kind"] == "collection" and r["album"]:
+            r["album"] = f"{r['artist']} – Modules"
+
+    # unknown-artist buckets ("modCollection – S"): split the visible tracks into albums of
+    # about ALBUM_CHUNK, named by number and title range: "modCollection – S 03 (san–scr)"
+    buckets = {}
+    for r in rows:
+        if r["bucket"]:
+            buckets.setdefault(r["bucket"], []).append(r)
+    for bucket, items in buckets.items():
+        shown = sorted((r for r in items if r["visible"]), key=lambda r: (r["title"].lower(), r["relpath"]))
+        n = max(1, -(-len(shown) // ALBUM_CHUNK))
+        size = -(-len(shown) // n) if shown else 1
+        for k in range(n):
+            part = shown[k * size:(k + 1) * size]
+            if not part:
+                continue
+            a3, b3 = (norm_key(part[0]["title"])[:3] or "#"), (norm_key(part[-1]["title"])[:3] or "#")
+            name = bucket if n == 1 else f"{bucket} {k + 1:02d} ({a3}–{b3})"
+            for r in part:
+                r["album"] = name
+        for r in items:
+            r["album"] = r["album"] or bucket
+    for r in rows:
+        r["album_id"] = "al-" + stable_id(r["source"], norm_key(r["album"]) or r["album"])
+        r["search"] = " ".join(x for x in (r["title"], r["artist"], r["album"], r["composer"] or "",
+                                          r["module_title"], r["relpath"].rsplit("/", 1)[-1]) if x).lower()
+
+    # global title order, so "all songs" paging (search3 with an empty query) is an index walk
+    for n, r in enumerate(sorted(rows, key=lambda r: (r["title"].lower(), r["id"]))):
+        r["sort_rank"] = n
+
+    # track numbers: order inside each album by title (visible tracks only)
     albums = {}
     for r in rows:
-        albums.setdefault(r["album_id"], []).append(r)
+        if r["visible"]:
+            albums.setdefault(r["album_id"], []).append(r)
     for items in albums.values():
         items.sort(key=lambda r: (r["title"].lower(), r["relpath"]))
         for n, r in enumerate(items, 1):
@@ -227,9 +305,22 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
 
     cols = ["id", "file_id", "subsong", "source", "title", "artist", "composer", "composer_from", "album",
             "album_id", "artist_id", "track_no", "duration", "duration_known", "format", "playback",
-            "render_file_id", "dup_of"]
+            "render_file_id", "dup_of", "visible", "genre", "created", "search", "sort_rank"]
     con.executemany(f"INSERT INTO tracks ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                     [[r[c] for c in cols] for r in rows])
+    con.execute("DELETE FROM albums")
+    con.execute("""
+        INSERT INTO albums (id, name, artist, artist_id, source, song_count, duration, genre, created)
+        SELECT album_id, album, artist, artist_id, source, COUNT(*), CAST(SUM(duration) AS INTEGER),
+               (SELECT genre FROM tracks t2 WHERE t2.album_id = t.album_id AND t2.visible
+                GROUP BY genre ORDER BY COUNT(*) DESC LIMIT 1),
+               MAX(created)
+        FROM tracks t WHERE visible GROUP BY album_id""")
+    con.execute("DELETE FROM artists")
+    con.execute("""
+        INSERT INTO artists (id, name, album_count, song_count)
+        SELECT artist_id, artist, COUNT(DISTINCT album_id), COUNT(*) FROM tracks WHERE visible GROUP BY artist_id""")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_classify', ?)", (str(int(time.time())),))
     con.commit()
-    return dict(tracks=len(rows), albums=len(albums), seconds=round(time.time() - t0, 1))
+    return dict(tracks=len(rows), visible=sum(r["visible"] for r in rows), albums=len(albums),
+                seconds=round(time.time() - t0, 1))
