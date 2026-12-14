@@ -2,6 +2,7 @@
 // Talks to the Subsonic API (/rest) with the session cookie set by /web/login.
 
 import { ModPlayer, supported as modSupported } from "./modplayer.js";
+import * as bigscreen from "./bigscreen.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 
@@ -289,6 +290,32 @@ const pages = {
       songTable(songs));
   },
 
+  async now() {
+    const s = player.song;
+    if (!s) {
+      return h("div", { class: "now" }, h("div", {},
+        h("h1", {}, "Nothing playing"),
+        h("div", { class: "buttons" }, h("button", { type: "button", onclick: playRandom, dataset: { autofocus: "" } }, "Play 50 random tunes"))));
+    }
+    return h("div", { class: "now" },
+      h("img", { class: "now-cover", src: coverUrl(s.coverArt, 600), alt: "" }),
+      h("div", { class: "now-info" },
+        h("p", { class: "kicker" }, `${s.genre || s.suffix} · ${s.suffix} · ${player.engine === "mod" ? "in browser" : "server"}`),
+        h("h1", {}, s.title),
+        h("p", { class: "now-artist" }, artistLink(s), " · ", h("a", { href: `#/album/${enc(s.albumId)}` }, s.album)),
+        h("div", { class: "now-progress" }, h("span", { id: "now-pos" }, fmtTime(player.position())),
+          h("div", { class: "bar" }, h("div", { id: "now-bar" })), h("span", {}, fmtTime(s.duration))),
+        h("div", { class: "buttons now-buttons" },
+          h("button", { type: "button", id: "now-play", onclick: () => player.toggle(), dataset: { autofocus: "" } },
+            player.paused ? "▶ Play" : "⏸ Pause"),
+          h("button", { type: "button", onclick: () => player.prev() }, "⏮ Previous"),
+          h("button", { type: "button", onclick: () => player.next() }, "Next ⏭"),
+          h("button", { type: "button", onclick: () => toggleQueue() }, "Queue"),
+          starButton(s, "song")),
+        player.index + 1 < player.queue.length
+          ? h("p", { class: "sub" }, `Next: ${player.queue[player.index + 1].title} – ${player.queue[player.index + 1].artist}`) : null));
+  },
+
   async search(query) {
     $("#search").value = query;
     const r = (await api("search3", { query, artistCount: 20, albumCount: 30, songCount: 100 })).searchResult3;
@@ -317,8 +344,21 @@ async function playRandom() {
 
 // ---- router -------------------------------------------------------------------------------
 
+// in big-screen mode, coming back to a page puts focus back where it was
+const lastFocus = new Map();      // hash -> href or data-id of the focused element
+let currentHash = null;
+function focusKey(el) {
+  return el?.dataset?.id ? `[data-id="${CSS.escape(el.dataset.id)}"]`
+    : el?.getAttribute?.("href") ? `[href="${CSS.escape(el.getAttribute("href"))}"]` : null;
+}
+
 let routeToken = 0;
 async function route() {
+  if (currentHash !== null && $("#view").contains(document.activeElement)) {
+    const key = focusKey(document.activeElement);
+    if (key) lastFocus.set(currentHash, key);
+  }
+  currentHash = location.hash;
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const [name, ...args] = parts;
   const page = pages[name || "home"];
@@ -335,6 +375,11 @@ async function route() {
     view.replaceChildren(el);
     view.scrollTop = 0;
     view.focus({ preventScroll: true });
+    if (big?.isBig()) {
+      const back = lastFocus.has(location.hash) && view.querySelector(lastFocus.get(location.hash));
+      const af = back || view.querySelector("[data-autofocus]");
+      if (af) { af.focus({ preventScroll: true }); af.scrollIntoView({ block: "center" }); } else big.move("down");
+    }
   } catch (e) {
     if (token === routeToken && !(e instanceof ApiError && (e.code === 10 || e.code === 40))) {
       view.replaceChildren(h("p", { class: "empty" }, `Couldn't load this page: ${e.message}`));
@@ -343,7 +388,29 @@ async function route() {
     view.removeAttribute("aria-busy");
   }
 }
-window.addEventListener("hashchange", route);
+// Back (controller B, Escape): close what's open, else go back within the player, never off it.
+let navDepth = 0, goingBack = false;
+window.addEventListener("hashchange", () => {
+  if (goingBack) { goingBack = false; navDepth = Math.max(0, navDepth - 1); } else navDepth++;
+  route();
+});
+
+function back() {
+  const menu = document.querySelector("details.dl[open]");
+  if (menu) { menu.removeAttribute("open"); menu.querySelector("summary").focus(); return; }
+  if (!$("#queue").hidden) { toggleQueue(); return; }
+  if (navDepth > 0) { goingBack = true; history.back(); }
+  else if (location.hash && location.hash !== "#/") location.hash = "#/";
+}
+
+function toggleQueue() {
+  const q = $("#queue");
+  q.hidden = !q.hidden;
+  if (!q.hidden && big?.isBig()) (q.querySelector("li.on .q-play") || q.querySelector(".q-play") || $("#queue-clear")).focus();
+  else if (q.hidden && q.contains(document.activeElement)) big?.move("down");
+}
+
+let big = null;
 
 $("#search-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -475,6 +542,8 @@ const player = {
 };
 
 function setPlaying(on) {
+  const np = $("#now-play");
+  if (np) np.textContent = on ? "⏸ Pause" : "▶ Play";
   $("#play").textContent = on ? "⏸" : "▶";
   $("#play").setAttribute("aria-label", on ? "Pause" : "Play");
   if ("mediaSession" in navigator) navigator.mediaSession.playbackState = on ? "playing" : "paused";
@@ -495,7 +564,7 @@ function showNowPlaying(s) {
   cover.hidden = false;
   const title = $("#np-title"), artist = $("#np-artist");
   title.textContent = s.title;
-  title.href = `#/album/${enc(s.albumId)}`;
+  title.href = "#/now";
   artist.textContent = `${s.artist} · ${s.suffix}`;
   artist.href = s.artistId ? `#/artist/${enc(s.artistId)}` : "#/";
   $("#t-total").textContent = fmtTime(s.duration);
@@ -508,6 +577,7 @@ function showNowPlaying(s) {
       artwork: [{ src: new URL(coverUrl(s.coverArt, 512), location.href).href, sizes: "512x512", type: "image/png" }] });
   }
   for (const tr of document.querySelectorAll("tr.song")) tr.classList.toggle("playing", tr.dataset.id === s.id);
+  if (location.hash === "#/now") route();
 }
 
 function renderQueue() {
@@ -532,6 +602,8 @@ function onTime() {
   if (!player.seeking) $("#seek").value = pos;
   $("#t-now").textContent = fmtTime(pos);
   const d = player.duration();
+  const bar = $("#now-bar");
+  if (bar) { bar.style.width = `${d ? Math.min(100, (pos / d) * 100) : 0}%`; $("#now-pos").textContent = fmtTime(pos); }
   if (!player.scrobbled && d && (pos > d / 2 || pos > 240)) {
     player.scrobbled = true;
     api("scrobble", { id: player.song.id, submission: "true" }).catch(() => {});
@@ -571,7 +643,7 @@ modToggle.addEventListener("change", () => {
 $("#play").addEventListener("click", () => player.toggle());
 $("#next").addEventListener("click", () => player.next());
 $("#prev").addEventListener("click", () => player.prev());
-$("#queue-toggle").addEventListener("click", () => { $("#queue").hidden = !$("#queue").hidden; });
+$("#queue-toggle").addEventListener("click", () => toggleQueue());
 $("#queue-clear").addEventListener("click", () => {
   player.queue = player.song ? [player.song] : [];
   player.index = player.queue.length ? 0 : -1;
@@ -593,8 +665,10 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "/") { e.preventDefault(); $("#search").focus(); }
 });
 
-// for debugging in the console, and for big-screen mode later
-window.chipserver = { player, mods, api };
+big = bigscreen.setup({ player, toggleQueue, back });
+
+// for debugging in the console
+window.chipserver = { player, mods, api, big };
 
 // ---- start --------------------------------------------------------------------------------
 

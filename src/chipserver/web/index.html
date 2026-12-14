@@ -26,11 +26,14 @@
       <a href="#/genres">Genres</a>
       <a href="#/starred">Starred</a>
       <a href="#/playlists">Playlists</a>
+      <a href="#/now">Playing</a>
     </nav>
     <form id="search-form" class="search" role="search">
       <input id="search" type="search" placeholder="Search titles, artists, groups…" aria-label="Search">
     </form>
-    <button id="logout" class="link-button" type="button">Sign out</button>
+    <button id="big-toggle" class="link-button" type="button" aria-pressed="false"
+      title="Big-screen mode for a TV: game controller, remote or arrow keys">Big screen</button>
+    <button id="logout" class="link-button big-hide" type="button">Sign out</button>
   </header>
 
   <main id="view" class="view" tabindex="-1"></main>
@@ -62,6 +65,11 @@
     <button id="queue-toggle" type="button" title="Queue" aria-label="Queue">☰</button>
     <audio id="audio" preload="auto"></audio>
   </footer>
+  <div class="hints" aria-hidden="true">
+    <span><b>A</b> select</span><span><b>B</b> back</span><span><b>X</b> play/pause</span>
+    <span><b>Y</b> queue</span><span><b>LB RB</b> skip</span><span><b>LT RT</b> seek</span>
+    <span><b>View</b> leave big screen</span>
+  </div>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="static/app.js" type="module"></script>

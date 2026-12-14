@@ -120,8 +120,31 @@ ES modules, no build step). The only third-party code is libopenmpt's WebAssembl
 - The queue, Media Session (media keys, lock screen), keyboard: Space, Shift+←/→, `/` for search.
 - "Download as…" on every tune: the original file, or Opus/MP3/FLAC/WAV from `download`.
 
-**Big-screen mode (milestone 5).** Gamepad API, large focusable tiles, D-pad moves focus, A
-plays, B goes back, shoulder buttons skip.
+**Big-screen mode (milestone 5).** The same page, for a TV (`web/bigscreen.js`). Turned on by
+the "Big screen" button, `?big` in the URL, or the first press on a game controller; remembered
+in the browser. Larger type and tiles, a strong focus ring, a hint strip, download menus hidden.
+A "Playing" page shows the current tune large with its controls; the player bar title opens it.
+
+| controller (standard mapping) | keyboard / TV remote | does |
+|---|---|---|
+| D-pad, left stick | arrows | move focus |
+| A | Enter | select / play |
+| B | Escape, Backspace | back: closes a menu or the queue, else the previous page (never leaves the player) |
+| X, Start | Space | play / pause |
+| Y | Q | queue |
+| LB / RB | Shift+← / → | previous / next tune |
+| LT / RT | [ / ] | seek −10 / +10 s |
+| View (Select) | | big-screen mode on/off |
+
+- Focus moves spatially: the nearest element in that direction, with a penalty for sideways
+  distance, staying inside the current area (page, header, player bar, queue) until its edge.
+  Coming back to a page puts focus on the element it was on.
+- The controller is polled every 16 ms with a timer rather than animation frames, which the
+  browser throttles when it isn't drawing the page; held directions repeat after 380 ms.
+- Arrow keys are taken over only in big-screen mode.
+- Browsers start audio only after a user gesture on the page. Whether a controller press counts
+  depends on the browser; if the first tune doesn't start, one click or key press on the page
+  fixes it for the session.
 
 ## What SOFA King calls (checked in `hylianux/sofa-king`, `subsonic.js`)
 

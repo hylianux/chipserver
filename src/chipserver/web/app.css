@@ -157,3 +157,57 @@ input[type=range] { accent-color: var(--accent); }
   .seek, .volume { display: none; }
   .songs th:nth-child(4), .songs td:nth-child(4) { display: none; }
 }
+
+/* now playing */
+.now { display: flex; gap: 40px; align-items: center; flex-wrap: wrap; min-height: 100%; padding: 10px 0; }
+.now-cover { width: min(42vh, 420px); aspect-ratio: 1; border-radius: 12px; image-rendering: pixelated; background: var(--panel-2); }
+.now-info { flex: 1; min-width: 280px; }
+.now-info h1 { font-size: 34px; margin: 6px 0 10px; }
+.now-artist { color: var(--muted); font-size: 18px; margin: 0 0 24px; }
+.now-progress { display: flex; align-items: center; gap: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+#now-bar { height: 100%; width: 0; background: var(--accent); }
+.now-buttons { margin: 22px 0 10px; }
+
+/* big-screen mode (TV): bigger everything, a strong focus ring, controller hints */
+.hints { display: none; }
+body.big { font-size: 22px; }
+body.big .big-hide, body.big .dl, body.big .volume, body.big .songs th:last-child { display: none !important; }
+body.big .top { padding: 16px 40px; gap: 12px 28px; flex-wrap: wrap; }
+body.big .search { min-width: 220px; }
+#big-toggle { white-space: nowrap; }
+body.big .nav a { padding: 10px 18px; }
+body.big .search input { padding: 10px 18px; }
+body.big .view { padding: 28px 48px 90px; }
+body.big h1 { font-size: 40px; }
+body.big h2 { font-size: 26px; }
+body.big .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px; }
+body.big .tile { padding: 10px; transition: transform .12s, background .12s; }
+body.big .tile-sub { font-size: 18px; }
+body.big :focus-visible, body.big :focus { outline: 4px solid var(--accent); outline-offset: 3px; }
+body.big .view:focus { outline: none; }
+body.big .tile:focus { transform: scale(1.06); background: var(--panel-2); }
+body.big .songs td { padding: 16px 12px; }
+body.big .songs th { font-size: 18px; }
+body.big tr.song:focus { background: var(--panel-2); outline-offset: -4px; }
+body.big button, body.big summary { padding: 10px 22px; }
+body.big .badge { font-size: 16px; }
+body.big .letters a { min-width: 52px; padding: 10px; }
+body.big .artist-list li, body.big .genre-list li { padding: 12px 6px; }
+body.big .artist-list a, body.big .genre-list a { padding: 4px 6px; }
+body.big { --player-h: 104px; }
+body.big .np-cover { width: 76px; height: 76px; }
+body.big .np-text { width: 380px; }
+body.big .np-artist { font-size: 17px; }
+body.big .controls button { width: 58px; height: 58px; font-size: 22px; }
+body.big .seek { font-size: 18px; }
+body.big .queue { width: 460px; }
+body.big .q-sub { font-size: 16px; }
+body.big .now-info h1 { font-size: 54px; }
+body.big .now-artist { font-size: 26px; }
+body.big .hints { display: flex; gap: 28px; justify-content: center; position: fixed; left: 0; right: 0;
+  bottom: var(--player-h); padding: 8px; font-size: 16px; color: var(--muted);
+  background: linear-gradient(transparent, var(--bg) 60%); pointer-events: none; }
+body.big .hints b { color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 5px; padding: 1px 7px; margin-right: 4px; font-weight: 600; }
+#big-toggle[aria-pressed=true] { color: var(--accent); }
