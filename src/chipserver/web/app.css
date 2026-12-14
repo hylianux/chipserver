@@ -120,6 +120,7 @@ h2 { font-size: 17px; margin: 0 0 12px; }
 .queue { grid-area: queue; width: 320px; border-left: 1px solid var(--line); background: var(--panel);
   overflow-y: auto; padding: 14px; }
 .queue-head { display: flex; justify-content: space-between; align-items: center; }
+.setting { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin: 4px 0 12px; }
 .queue ol { list-style: none; margin: 0; padding: 0; }
 .queue li { display: flex; align-items: center; border-radius: 6px; }
 .queue li.on { background: var(--panel-2); }

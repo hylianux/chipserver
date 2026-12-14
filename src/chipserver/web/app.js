@@ -1,6 +1,8 @@
 // chipserver web player: browse, search, play through the server's own streams.
 // Talks to the Subsonic API (/rest) with the session cookie set by /web/login.
 
+import { ModPlayer, supported as modSupported } from "./modplayer.js";
+
 const $ = (sel, el = document) => el.querySelector(sel);
 
 // Build DOM without innerHTML: titles and names come from files and are never trusted as markup.
@@ -350,14 +352,30 @@ $("#search-form").addEventListener("submit", (e) => {
 });
 
 // ---- player -------------------------------------------------------------------------------
-// The server streams a render while it is being made (no length yet, so the browser can't seek in
-// it); once rendered, it serves the file with Range. Seeking to a part the browser can't reach
-// asks the server again with timeOffset. Positions shown are offset + audio.currentTime.
+// Two engines. Modules (whatever the server would render with libopenmpt) play in the browser
+// with libopenmpt's WebAssembly build: the page fetches the original file and renders it here,
+// with no server CPU and instant seeking. Everything else, or modules when that fails or is
+// turned off, plays the server's stream in an <audio> element.
+// The stream: the server sends a render while it is being made (no length yet, so the browser
+// can't seek in it); once rendered, it serves the file with Range. Seeking to a part the browser
+// can't reach asks the server again with timeOffset. Positions are offset + audio.currentTime.
 
 const audio = $("#audio");
+const mods = new ModPlayer();
+const BROWSER_MODS = "browserMods";
+const useBrowserMods = () => modSupported && localStorage.getItem(BROWSER_MODS) !== "0";
+const playInfo = new Map();      // track id -> /web/play answer
+
+async function howToPlay(id) {
+  if (!playInfo.has(id)) {
+    const r = await fetch(`web/play/${enc(id)}`, { credentials: "same-origin" });
+    playInfo.set(id, r.ok ? await r.json() : { engine: "server" });
+  }
+  return playInfo.get(id);
+}
 
 const player = {
-  queue: [], index: -1, offset: 0, scrobbled: false, seeking: false,
+  queue: [], index: -1, offset: 0, scrobbled: false, seeking: false, engine: "audio", token: 0,
 
   get song() { return this.queue[this.index]; },
 
@@ -375,36 +393,76 @@ const player = {
     if (wasEmpty) this.load(0);
   },
 
-  load(i, offset = 0) {
+  async load(i, offset = 0, { paused = false } = {}) {
     if (i < 0 || i >= this.queue.length) return;
+    const token = ++this.token;
     this.index = i;
-    this.offset = offset;
     this.scrobbled = offset > 0;
     const s = this.song;
-    audio.src = restUrl("stream", { id: s.id, format: AUDIO, timeOffset: offset || undefined });
-    audio.play().catch(() => {});
-    if (!offset) api("scrobble", { id: s.id, submission: "false" }).catch(() => {});
     showNowPlaying(s);
     renderQueue();
+    if (!offset) api("scrobble", { id: s.id, submission: "false" }).catch(() => {});
+    if (useBrowserMods()) {
+      try {
+        const info = await howToPlay(s.id);
+        if (token !== this.token) return;
+        if (info.engine === "openmpt") {
+          const r = await fetch(restUrl("download", { id: s.id }), { credentials: "same-origin" });
+          if (!r.ok) throw new Error(`download: HTTP ${r.status}`);
+          const bytes = await r.arrayBuffer();
+          if (token !== this.token) return;
+          this.stopAudio();
+          await mods.load(bytes, info.subsong, offset);
+          if (token !== this.token) return;
+          this.engine = "mod";
+          this.offset = 0;
+          if (!paused) await mods.play();
+          setPlaying(!paused);
+          showEngine();
+          return;
+        }
+      } catch (e) {
+        if (token !== this.token) return;
+        console.warn("in-browser playback failed, using the server stream:", e);
+      }
+    }
+    mods.stop();
+    this.engine = "audio";
+    this.offset = offset;
+    audio.src = restUrl("stream", { id: s.id, format: AUDIO, timeOffset: offset || undefined });
+    if (!paused) audio.play().catch(() => {});
+    showEngine();
   },
 
+  get paused() { return this.engine === "mod" ? mods.paused : audio.paused; },
+
+  play() {
+    if (this.engine === "mod") mods.play().then(() => setPlaying(true));
+    else audio.play().catch(() => {});
+  },
+  pause() {
+    if (this.engine === "mod") { mods.pause(); setPlaying(false); }
+    else audio.pause();
+  },
   toggle() {
     if (!this.song) { playRandom(); return; }
-    audio.paused ? audio.play().catch(() => {}) : audio.pause();
+    this.paused ? this.play() : this.pause();
   },
   next() { if (this.index + 1 < this.queue.length) this.load(this.index + 1); },
   prev() {
     if (this.position() > 3 || this.index === 0) this.seek(0);
     else this.load(this.index - 1);
   },
-  stop() { audio.removeAttribute("src"); audio.load(); },
+  stopAudio() { if (audio.getAttribute("src")) { audio.removeAttribute("src"); audio.load(); } },
+  stop() { this.token++; this.stopAudio(); mods.stop(); setPlaying(false); },
 
-  position() { return this.offset + (audio.currentTime || 0); },
+  position() { return this.engine === "mod" ? mods.position() : this.offset + (audio.currentTime || 0); },
   duration() { return this.song ? this.song.duration : 0; },
 
   seek(t) {
     if (!this.song) return;
     t = Math.max(0, Math.min(t, this.duration() - 0.5));
+    if (this.engine === "mod") { mods.seek(t); onTime(); return; }
     const local = t - this.offset;
     for (let r = 0; r < audio.seekable.length; r++) {
       if (local >= audio.seekable.start(r) && local <= audio.seekable.end(r)) {
@@ -412,11 +470,24 @@ const player = {
         return;
       }
     }
-    const playing = !audio.paused;
-    this.load(this.index, t);
-    if (!playing) audio.pause();
+    this.load(this.index, t, { paused: audio.paused });
   },
 };
+
+function setPlaying(on) {
+  $("#play").textContent = on ? "⏸" : "▶";
+  $("#play").setAttribute("aria-label", on ? "Pause" : "Play");
+  if ("mediaSession" in navigator) navigator.mediaSession.playbackState = on ? "playing" : "paused";
+}
+
+function showEngine() {
+  const s = player.song;
+  if (!s) return;
+  const where = player.engine === "mod" ? "in browser" : "server";
+  $("#np-artist").textContent = `${s.artist} · ${s.suffix} · ${where}`;
+  $("#np-artist").title = player.engine === "mod"
+    ? "Rendered in this browser with libopenmpt (WebAssembly)" : "Rendered by the server";
+}
 
 function showNowPlaying(s) {
   const cover = $("#np-cover");
@@ -429,6 +500,8 @@ function showNowPlaying(s) {
   artist.href = s.artistId ? `#/artist/${enc(s.artistId)}` : "#/";
   $("#t-total").textContent = fmtTime(s.duration);
   $("#seek").max = s.duration;
+  $("#seek").value = 0;
+  $("#t-now").textContent = fmtTime(0);
   document.title = `${s.title} – ${s.artist} · chipserver`;
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: s.album,
@@ -453,7 +526,8 @@ function renderQueue() {
   }));
 }
 
-audio.addEventListener("timeupdate", () => {
+function onTime() {
+  if (!player.song) return;
   const pos = player.position();
   if (!player.seeking) $("#seek").value = pos;
   $("#t-now").textContent = fmtTime(pos);
@@ -462,10 +536,14 @@ audio.addEventListener("timeupdate", () => {
     player.scrobbled = true;
     api("scrobble", { id: player.song.id, submission: "true" }).catch(() => {});
   }
-});
+}
+
+audio.addEventListener("timeupdate", () => { if (player.engine === "audio") onTime(); });
+setInterval(() => { if (player.engine === "mod" && !mods.paused) onTime(); }, 250);
 audio.addEventListener("ended", () => player.next());
-audio.addEventListener("play", () => { $("#play").textContent = "⏸"; $("#play").setAttribute("aria-label", "Pause"); });
-audio.addEventListener("pause", () => { $("#play").textContent = "▶"; $("#play").setAttribute("aria-label", "Play"); });
+mods.onended = () => player.next();
+audio.addEventListener("play", () => setPlaying(true));
+audio.addEventListener("pause", () => { if (player.engine === "audio") setPlaying(false); });
 audio.addEventListener("error", () => {
   if (!player.song || !audio.getAttribute("src")) return;   // stopped on purpose
   toast(`Couldn't play "${player.song.title}"; skipping`);
@@ -478,8 +556,17 @@ seek.addEventListener("change", () => { player.seeking = false; player.seek(Numb
 
 const volume = $("#volume");
 volume.value = localStorage.getItem("volume") ?? 0.8;
-audio.volume = volume.value;
-volume.addEventListener("input", () => { audio.volume = volume.value; localStorage.setItem("volume", volume.value); });
+const applyVolume = () => { audio.volume = volume.value; mods.setVolume(volume.value); };
+applyVolume();
+volume.addEventListener("input", () => { applyVolume(); localStorage.setItem("volume", volume.value); });
+
+const modToggle = $("#browser-mods");
+modToggle.checked = useBrowserMods();
+modToggle.disabled = !modSupported;
+modToggle.addEventListener("change", () => {
+  localStorage.setItem(BROWSER_MODS, modToggle.checked ? "1" : "0");
+  if (player.song) player.load(player.index, player.position(), { paused: player.paused });
+});
 
 $("#play").addEventListener("click", () => player.toggle());
 $("#next").addEventListener("click", () => player.next());
@@ -492,8 +579,8 @@ $("#queue-clear").addEventListener("click", () => {
 });
 
 if ("mediaSession" in navigator) {
-  navigator.mediaSession.setActionHandler("play", () => audio.play());
-  navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+  navigator.mediaSession.setActionHandler("play", () => player.play());
+  navigator.mediaSession.setActionHandler("pause", () => player.pause());
   navigator.mediaSession.setActionHandler("nexttrack", () => player.next());
   navigator.mediaSession.setActionHandler("previoustrack", () => player.prev());
 }
@@ -505,6 +592,9 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowLeft" && e.shiftKey) player.prev();
   else if (e.key === "/") { e.preventDefault(); $("#search").focus(); }
 });
+
+// for debugging in the console, and for big-screen mode later
+window.chipserver = { player, mods, api };
 
 // ---- start --------------------------------------------------------------------------------
 

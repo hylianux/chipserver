@@ -66,7 +66,7 @@ class Sessions:
         return bool(u) and hmac.compare_digest(u.password.encode(), password.encode())
 
 
-def routes(sessions: Sessions):
+def routes(sessions: Sessions, api=None):
     async def login(request: Request) -> Response:
         body = (await request.body()).decode("utf-8", "replace")
         form = dict(urllib.parse.parse_qsl(body))
@@ -90,4 +90,22 @@ def routes(sessions: Sessions):
             return JSONResponse({"user": None, "open": sessions.cfg.open})
         return JSONResponse({"user": user, "open": sessions.cfg.open})
 
-    return login, logout, me
+    async def play(request: Request) -> Response:
+        """How the page should play a track: in the browser with libopenmpt (modules), or
+        through /rest/stream (everything else, and recordings preferred over a module)."""
+        if not sessions.user(request):
+            return JSONResponse({"error": "Not signed in"}, status_code=401)
+        from starlette.concurrency import run_in_threadpool
+        from . import streaming
+        from .responses import ApiError
+        try:
+            track, path, render = await run_in_threadpool(api.file_paths, request.path_params["id"])
+            plan = api.renderers.plan(track, path, render)
+        except (ApiError, streaming.NotPlayable) as e:
+            return JSONResponse({"engine": "server", "error": str(e)})
+        if plan.tag == "openmpt":
+            return JSONResponse({"engine": "openmpt", "subsong": track["subsong"] or 0,
+                                 "size": os.path.getsize(path)})
+        return JSONResponse({"engine": "server"})
+
+    return login, logout, me, play

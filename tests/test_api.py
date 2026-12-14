@@ -194,3 +194,15 @@ def test_web_session(client):
     fresh.cookies.set("chipserver_session", "u:9999999999:forged")
     assert fresh.get("/rest/ping", params={"f": "json"}).json()["subsonic-response"]["status"] == "failed"
     fresh.post("/web/logout")
+
+
+def test_web_play_route(client):
+    web = TestClient(client.app)
+    sid = call(client, "search3", query="keygen tune", songCount=1)["searchResult3"]["song"][0]["id"]
+    assert web.get(f"/web/play/{sid}").status_code == 401
+    web.post("/web/login", data={"username": "u", "password": "secret"})
+    info = web.get(f"/web/play/{sid}").json()
+    assert info["engine"] == "openmpt" and info["subsong"] == 0 and info["size"] > 0
+    assert web.get("/web/play/nope").json()["engine"] == "server"
+    wasm = web.get("/static/vendor/libopenmpt/libopenmpt.wasm")
+    assert wasm.status_code == 200 and wasm.content[:4] == b"\0asm"

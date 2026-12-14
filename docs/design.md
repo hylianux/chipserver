@@ -97,7 +97,7 @@ that one. One keygen NSF's tune is song 39.
 - Speeds measured here: modules 50× realtime, SPC 50×, NSF 60×, MIDI 20–35×, SID 7–10×.
 
 **Web player (milestone 4).** A single page at `/` (`src/chipserver/web/`: plain HTML, CSS and
-one ES module, no build step, no third-party code).
+ES modules, no build step). The only third-party code is libopenmpt's WebAssembly build.
 - Sign-in: `POST /web/login` checks the password and sets an HttpOnly, SameSite=Strict cookie
   (HMAC-signed with `data/web-secret`; the signature covers the password, so changing it ends
   sessions; 30 days). `/rest` accepts the cookie when a request has no `u`, so the page uses the
@@ -105,13 +105,20 @@ one ES module, no build step, no third-party code).
 - Pages: home (recently added, most played, recently played, random), albums A–Z and the other
   lists, artists by letter, artist, album, genres, genre, starred, playlists, search. Album and
   tune stars. Text from files is only ever inserted as text.
-- Playback uses the server's stream for every format (Opus, or MP3 where the browser lacks Opus),
-  so it plays exactly what Feishin and SOFA King play and fills the same cache. The queue, Media
-  Session (media keys, lock screen), keyboard: Space, Shift+←/→, `/` for search. Seeking inside
-  a render the browser can reach uses Range; beyond that it asks again with `timeOffset`.
+- Modules play in the browser (no server CPU): `GET /web/play/{id}` says how the server would
+  play a track; when that is libopenmpt, the page downloads the original file and renders it with
+  libopenmpt 0.8.10 compiled to WebAssembly (`web/vendor/libopenmpt/`, unmodified official
+  build, BSD-3-Clause). `modplayer.js` renders about a second ahead (100×+ realtime) and posts
+  stereo chunks to an AudioWorklet (`mod-worklet.js`); a fast limiter catches peaks above full
+  scale. Seeking is instant. libopenmpt 0.8 also reads fc13/fc14, which Debian's 0.7 can't.
+  The emscripten script doesn't export its heap, so the page instantiates the wasm itself
+  (`instantiateWasm`) and keeps the memory. A setting in the queue panel turns this off.
+- Everything else (SID, gme, MIDI, recordings), and modules when the above fails, plays the
+  server's stream (Opus, or MP3 where the browser lacks Opus): the same audio Feishin and SOFA
+  King get, filling the same cache. Seeking inside a render the browser can reach uses Range;
+  beyond that it asks again with `timeOffset`.
+- The queue, Media Session (media keys, lock screen), keyboard: Space, Shift+←/→, `/` for search.
 - "Download as…" on every tune: the original file, or Opus/MP3/FLAC/WAV from `download`.
-- Not done: playing modules in the browser with libopenmpt's WebAssembly build (no server CPU).
-  It needs a third-party download (libopenmpt.js/.wasm), so it waits for the user's OK.
 
 **Big-screen mode (milestone 5).** Gamepad API, large focusable tiles, D-pad moves focus, A
 plays, B goes back, shoulder buttons skip.

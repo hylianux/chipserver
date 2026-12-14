@@ -18,7 +18,7 @@ def create_app(cfg: Config) -> Starlette:
     api = Api(cfg)
     sessions = web.Sessions(cfg)
     endpoint = make_endpoint(api, sessions)
-    login, logout, me = web.routes(sessions)
+    login, logout, me, play = web.routes(sessions, api)
 
     async def home(request):
         return FileResponse(web.STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -29,6 +29,7 @@ def create_app(cfg: Config) -> Starlette:
             Route("/web/login", login, methods=["POST"]),
             Route("/web/logout", logout, methods=["POST"]),
             Route("/web/me", me),
+            Route("/web/play/{id}", play),
             Mount("/static", StaticFiles(directory=web.STATIC), name="static"),
             Route("/", home),
         ],
