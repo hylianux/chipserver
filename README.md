@@ -40,3 +40,19 @@ Bundled unmodified, each with its licence and a README naming the exact source a
 
 At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme, libxmp,
 libsidplayfp, FluidSynth with the FluidR3 GM soundfont, and ffmpeg.
+
+## Licence
+
+Copyright (C) 2026 hylianux
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details. The full text is in [LICENSE](LICENSE).
+
+The bundled third-party code listed above keeps its own licence; all of it is compatible with
+GPL-3.0-or-later.
+

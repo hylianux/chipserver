@@ -31,18 +31,18 @@ prefer_recordings = ["midi"]
 [[source]]
 name = "keygen"          # stable id: part of every track id, don't rename after the first scan
 label = "Keygen & crack intros"
-path = "/storage/nfs/Media/Music/Archival/chiptunes"
+path = "/srv/music/keygen"
 kind = "keygen"          # one folder per cracking group; artist = the group
 
 [[source]]
 name = "modcollection"
 label = "modCollection"
-path = "/storage/nfs/Media/Music/Archival/modCollection"
+path = "/srv/music/modcollection"
 kind = "collection"
 
 [[source]]
 name = "keygen-renders"
 label = "Winamp renders of the keygen tunes"
-path = "/storage/nfs/Media/Music/chiptunes"
+path = "/srv/music/keygen-renders"
 kind = "renders"
 renders_of = "keygen"    # matched by group folder + file name; used for formats we can't synthesize

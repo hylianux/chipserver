@@ -13,3 +13,4 @@ deploy/docker/.env
 /native/obj/
 /native/sc68/obj/
 /native/sc68/libsc68.a
+/dist/
