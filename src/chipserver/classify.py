@@ -208,8 +208,8 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
     rows = []
     for f in con.execute("SELECT * FROM files ORDER BY source, relpath"):
         src = kinds.get(f["source"])
-        if src is None or src.kind == "renders":
-            continue
+        if src is None or src.kind == "renders" or f["decoder"] == "companion":
+            continue                       # recordings and companion files (StarTrekker .nt) get no track
         parts = f["relpath"].split("/")
         composer, composer_from = find_composer(f["artist"], f["message"], f["names_text"])
         if src.kind == "keygen":

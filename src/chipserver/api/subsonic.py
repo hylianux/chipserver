@@ -7,6 +7,7 @@ catalog that `chipserver scan` builds; stars and play counts are kept per user.
 from __future__ import annotations
 
 import hashlib
+import json
 import hmac
 import logging
 import os
@@ -23,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 
-from .. import classify, db, scanner, unwrap
+from .. import classify, companions, db, scanner, unwrap
 from ..config import Config
 from . import covers, streaming
 from .responses import (GENERIC, MISSING_PARAM, NOT_AUTHORIZED, NOT_FOUND, AUTH_NOT_SUPPORTED,
@@ -716,6 +717,11 @@ class Api:
         f = self.q1("SELECT md5, extra FROM files WHERE id=?", r["file_id"])
         if not original and f and f["extra"] and '"wrapped"' in f["extra"]:
             path = unwrap.cached(self.cfg.data_dir, f["md5"], r["relpath"], path) or path
+        elif not original and f and f["extra"] and '"companion"' in f["extra"]:
+            comp = json.loads(f["extra"])["companion"]["relpath"]
+            comp_path = os.path.join(self.paths[r["source"]], comp)
+            if os.path.isfile(comp_path):     # played from a pair in the cache, so libxmp finds the .nt
+                path = companions.paired(self.cfg.data_dir, f["md5"], path, comp_path)
         render = None
         if r["render_file_id"]:
             rf = self.q1("SELECT source, relpath FROM files WHERE id=?", r["render_file_id"])

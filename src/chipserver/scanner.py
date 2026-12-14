@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import db, tools, unwrap
+from . import companions, db, tools, unwrap
 from .config import Config, Source
 from .decoders import gme, openmpt, simple, xmp
 
@@ -98,8 +98,8 @@ def _probe_openmpt(data: bytes, row: dict) -> None:
                if i.subsongs > 1 else None)
 
 
-def _probe_xmp(data: bytes, row: dict) -> None:
-    i = xmp.probe(data)
+def _probe_xmp(data: bytes | None, row: dict, path: str | None = None) -> None:
+    i = xmp.probe(data) if path is None else xmp.probe_path(path)
     row.update(decoder="xmp", format=row["ext"], format_long=i.type, title=i.title or None, message=i.comment,
                names_text="\n".join(n for n in i.sample_names if n.strip()) or None,
                channels=i.channels, subsongs=1, duration=i.duration or None)
@@ -202,6 +202,24 @@ def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
         with open(path, "rb") as f:
             data = f.read(MAX_FILE)
         row["md5"] = hashlib.md5(data).hexdigest()
+        if companions.is_companion(data):          # StarTrekker .nt: belongs to a module, no track
+            partner = next((m for m in companions.modules_for(relpath)
+                            if os.path.isfile(os.path.join(str(src.path), m))), None)
+            row.update(decoder="companion", format="nt", format_long="StarTrekker AM instruments (companion file)",
+                       extra=json.dumps({"companion_of": partner, "instruments": companions.has_instruments(data)}))
+            return row
+        comp = companions.find_companion(path) if xmp.available() and UNWRAP_DIR else None
+        if comp:                                   # a module with a companion: libxmp, from a pair in the cache
+            try:
+                _probe_xmp(None, row, path=companions.paired(UNWRAP_DIR, row["md5"], path, comp))
+                with open(comp, "rb") as f:
+                    has_am = companions.has_instruments(f.read())
+                extra = json.loads(row["extra"]) if row["extra"] else {}
+                extra["companion"] = {"relpath": os.path.relpath(comp, str(src.path)), "instruments": has_am}
+                row["extra"] = json.dumps(extra)
+                return row
+            except Exception:  # noqa: BLE001 - fall back to the module alone
+                pass
         errors = _probe_data(path, ext, data, row)
         if not errors:
             return row
@@ -294,11 +312,19 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
         t0 = time.time()
         known = {r["relpath"]: (r["size"], r["mtime"]) if not (failed and r["error"]) else None
                  for r in con.execute("SELECT relpath, size, mtime, error FROM files WHERE source=?", (src.name,))}
-        seen, todo = set(), []
+        seen, todo, listing = set(), [], {}
         for rel, size, mtime in walk(src):
             seen.add(rel)
+            listing[rel] = (size, mtime)
             if full or known.get(rel) != (size, mtime) or (exts and _ext(rel) in exts):
                 todo.append((rel, size, mtime))
+        # a new or changed companion file: read its module again too, so it picks the companion up
+        queued = {t[0] for t in todo}
+        for rel in list(queued):
+            if "nt" in rel.lower().rsplit("/", 1)[-1]:
+                for m in companions.modules_for(rel):
+                    if m in listing and m not in queued:
+                        todo.append((m, *listing[m])); queued.add(m)
         if limit:
             todo = todo[:limit]
         gone = [r for r in known if r not in seen] if not limit else []

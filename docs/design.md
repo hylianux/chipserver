@@ -67,7 +67,7 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
 | render | v2m, hsc, rad, d00, amd, bp, ym, the SAPs libgme can't read | the matching Winamp recording |
 | (unwrapped) | modules inside a zip, an Amiga packer (XPK, PowerPacker, …), an LHA archive or a Mac AppleSingle envelope | see "Wrapped files" below; then played like any module |
-| none | 8 modules: damaged beyond repair (mozartsonatenr1, dng_slot), formats nothing here reads (mystical_ninja ×2 "MMF1", dylandog "ST1.3 ModuleINFO", c_u_t), and an Amiga program (musicci); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
+| none | 7 modules: damaged beyond repair (mozartsonatenr1, dng_slot), formats nothing here reads (mystical_ninja ×2 "MMF1", c_u_t), and a music program (musicci, "double_run" by Florist of WizzCat); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
 
 **Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
 says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
@@ -246,4 +246,20 @@ parses exactly, sizes add up) and by rendering:
 - `d/debol97-msx3.mod`: the "M.K." signature was overwritten.
 - `j/jazztry.mod` (and its duplicate `jazztry_1.mod`): song length and order list zeroed; the order
   is now pattern 0, pattern 1 (the original order is lost).
+
+## Companion files
+
+StarTrekker 1.2/1.3 saved its "AM" synth instruments in a second file, `<module>.nt`, which starts
+with "ST1.2 ModuleINFO" / "ST1.3 ModuleINFO" (the Mod Archive renames it `<name>_nt.mod`).
+libopenmpt doesn't read these ("external instruments are currently not supported"); libxmp does,
+when the companion sits next to the module as `<module>.nt` and the module is loaded from a path.
+
+- The scanner records a companion as decoder `companion` (`extra.companion_of`, and whether it
+  holds any AM instrument); classify gives it no track, so it isn't counted as unplayable.
+- A module with a companion next to it is probed and played by libxmp from a pair of copies in
+  `data/companions/<md5>/` (`module.mod`, `module.mod.nt`), remade when either source file is newer;
+  `files.extra.companion` names the companion. A new or changed companion makes the scanner re-read
+  its module. Raw downloads still send the module as it is on disk.
+- The collection has one: `d/dylandog-m_nt.mod`, an empty template (no AM blocks) for
+  `d/dylandog-m.mod`, which sounds the same either way.
 

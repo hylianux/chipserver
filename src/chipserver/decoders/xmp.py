@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import os
 from dataclasses import dataclass, field
 
 AMP = 1          # XMP_PLAYER_AMP: 0..3, +6 dB a step
@@ -48,6 +49,7 @@ def _load():
         lib.xmp_create_context.restype = vp
         lib.xmp_free_context.argtypes = [vp]
         lib.xmp_load_module_from_memory.argtypes = [vp, ctypes.c_char_p, ctypes.c_long]
+        lib.xmp_load_module.argtypes = [vp, ctypes.c_char_p]
         lib.xmp_release_module.argtypes = [vp]
         lib.xmp_get_module_info.argtypes = [vp, ctypes.POINTER(_ModuleInfo)]
         lib.xmp_start_player.argtypes = [vp, ctypes.c_int, ctypes.c_int]
@@ -85,12 +87,16 @@ def _text(b: bytes) -> str:
 
 
 class Module:
-    """A loaded module (use as a context manager)."""
+    """A loaded module (use as a context manager). Load from a path when the module may have a
+    companion file next to it (StarTrekker's .nt): libxmp only finds those from a path."""
 
-    def __init__(self, data: bytes):
+    def __init__(self, data: bytes | None = None, path: str | None = None):
         self.lib = _load()
         self.ctx = ctypes.c_void_p(self.lib.xmp_create_context())
-        rc = self.lib.xmp_load_module_from_memory(self.ctx, data, len(data))
+        if path is not None:
+            rc = self.lib.xmp_load_module(self.ctx, os.fsencode(path))
+        else:
+            rc = self.lib.xmp_load_module_from_memory(self.ctx, data, len(data))
         if rc:
             self.lib.xmp_free_context(self.ctx)
             raise XmpError("libxmp: not a module it can load" if rc == -3 else f"libxmp: load failed ({rc})")
@@ -135,4 +141,9 @@ class Module:
 
 def probe(data: bytes) -> XmpInfo:
     with Module(data) as m:
+        return m.info()
+
+
+def probe_path(path: str) -> XmpInfo:
+    with Module(path=path) as m:
         return m.info()

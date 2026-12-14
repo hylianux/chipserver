@@ -63,7 +63,7 @@ def gme(path: str, track: int, seconds: float, fade: bool) -> int:
 def xmp(path: str, seconds: float) -> int:
     from .decoders import xmp as x
     try:
-        mod = x.Module(open(path, "rb").read())
+        mod = x.Module(path=path)           # from the path: a companion .nt next to it is read too
     except x.XmpError as e:
         print(e, file=sys.stderr)
         return 1
