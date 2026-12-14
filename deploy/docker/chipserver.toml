@@ -1,0 +1,47 @@
+# Config for the container: paths are where compose.yaml mounts the sources (read-only).
+data_dir = "/data"
+scan_threads = 16
+
+[server]
+port = 4533              # Navidrome's port: clients like SOFA King assume it for a bare host name
+stream_format = "opus"   # what `stream` sends when the client doesn't ask: opus | mp3 | flac | wav
+stream_bitrate = 192     # kbit/s
+# open = true            # accept any user name and password (trusted LAN only)
+
+# Subsonic clients sign in with these. The password is stored in plain text because Subsonic's
+# token login (md5(password + salt)) needs it; use one you don't use anywhere else.
+# CHIPSERVER_USER / CHIPSERVER_PASSWORD in the environment add one more (handy for Docker).
+# Users: set CHIPSERVER_USER / CHIPSERVER_PASSWORD in .env, or add [[user]] blocks here:
+# [[user]]
+# name = "admin"
+# password = "change-me"
+# admin = true
+
+[render]
+cache_max_mb = 5000               # rendered audio kept on disk; least recently played goes first
+max_renders = 8                   # renders at once
+# Where a Winamp recording of a tune exists (renders source), play it instead of emulating, for
+# these kinds: gme (NSF/SPC/SAP/VGM…), sid, hvl (AHX/HivelyTracker), midi. true = all, false = none.
+prefer_recordings = ["midi"]
+# soundfont = "/usr/share/soundfonts/FluidR3_GM.sf2"   # MIDI; default: first GM soundfont found
+# sidpcm = "/usr/local/bin/sidpcm"                       # SID helper; default: PATH or native/sidpcm
+# hvlpcm = "/usr/local/bin/hvlpcm"                       # AHX/HVL helper; default: PATH or native/hvlpcm
+
+[[source]]
+name = "keygen"
+label = "Keygen & crack intros"
+path = "/music/keygen"
+kind = "keygen"
+
+[[source]]
+name = "modcollection"
+label = "modCollection"
+path = "/music/modcollection"
+kind = "collection"
+
+[[source]]
+name = "keygen-renders"
+label = "Winamp renders of the keygen tunes"
+path = "/music/keygen-renders"
+kind = "renders"
+renders_of = "keygen"
