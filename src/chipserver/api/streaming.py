@@ -25,6 +25,8 @@ from pathlib import Path
 
 from starlette.responses import FileResponse, Response, StreamingResponse
 
+from .. import tools
+
 log = logging.getLogger("chipserver.render")
 
 RENDER_VERSION = "2"     # bump when render settings change, so old cache entries aren't reused
@@ -89,15 +91,16 @@ class Renderers:
     """Finds the external tools once: sidpcm, fluidsynth and a soundfont."""
 
     def __init__(self, sidpcm: str | None = None, soundfont: str | None = None,
-                 prefer_recordings: tuple[str, ...] = ("midi",)):
-        repo_sidpcm = Path(__file__).resolve().parents[3] / "native" / "sidpcm"
-        self.sidpcm = sidpcm or shutil.which("sidpcm") or (str(repo_sidpcm) if repo_sidpcm.exists() else None)
+                 prefer_recordings: tuple[str, ...] = ("midi",), hvlpcm: str | None = None):
+        self.sidpcm = tools.find("sidpcm", sidpcm)
+        self.hvlpcm = tools.find("hvlpcm", hvlpcm)
         self.fluidsynth = shutil.which("fluidsynth")
         self.soundfont = soundfont or next((p for p in SOUNDFONTS if os.path.exists(p)), None)
         self.prefer_recordings = prefer_recordings
 
     def summary(self) -> str:
         return (f"sid: {self.sidpcm or 'missing (build native/sidpcm)'}; "
+                f"ahx/hvl: {self.hvlpcm or 'missing (build native/hvlpcm)'}; "
                 f"midi: {self.fluidsynth or 'fluidsynth missing'} + {self.soundfont or 'no soundfont'}")
 
     def plan(self, track, file_path: str, render_path: str | None) -> Plan:
@@ -119,6 +122,9 @@ class Renderers:
         if pb == "sid" and self.sidpcm:
             return Plan("sid", pcm(1), file_path, filters=fade,
                         producer=[self.sidpcm, file_path, str(sub + 1), f"{seconds:.2f}", str(RATE)])
+        if pb == "hvl" and self.hvlpcm:
+            return Plan("hvl", pcm(2), file_path, filters=fade,
+                        producer=[self.hvlpcm, file_path, str(sub), f"{seconds:.2f}", str(RATE)])
         if pb == "midi" and self.fluidsynth and self.soundfont:
             # -F renders to stdout as fast as possible; the file driver means no sound device is opened
             return Plan("midi", pcm(2), file_path, producer=[

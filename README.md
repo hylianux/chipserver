@@ -10,7 +10,8 @@ libopenmpt's WebAssembly build) and a big-screen mode for TVs driven by a game c
 ## Run
 
 Needs Python 3.11+, `uv`, ffmpeg (with libopenmpt), the libopenmpt and libgme shared libraries,
-fluidsynth and a GM soundfont (MIDI), and libsidplayfp to build the SID helper (`make -C native`).
+fluidsynth and a GM soundfont (MIDI), and a C/C++ compiler with libsidplayfp to build the SID and
+AHX/HVL helpers (`make -C native`).
 
 ```sh
 cp chipserver.example.toml chipserver.toml   # edit the source paths

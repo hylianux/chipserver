@@ -22,11 +22,17 @@ if [ "${1:-}" != "--no-apt" ]; then
     fluidsynth fluid-soundfont-gm g++ make pkg-config libsidplayfp-dev
 fi
 
-# sidpcm: the SID renderer (needs g++ and libsidplayfp-dev, installed above)
+# native helpers: sidpcm (SID; needs g++ and libsidplayfp-dev, installed above) and hvlpcm
+# (AHX/HVL; plain C, replayer bundled)
 if make -C "$SRC/native" sidpcm >/dev/null; then
   install -m 0755 "$SRC/native/sidpcm" /usr/local/bin/sidpcm
 else
   echo "warning: could not build native/sidpcm; SID tunes will play only from recordings" >&2
+fi
+if make -C "$SRC/native" hvlpcm >/dev/null; then
+  install -m 0755 "$SRC/native/hvlpcm" /usr/local/bin/hvlpcm
+else
+  echo "warning: could not build native/hvlpcm; AHX/HVL tunes will stay hidden" >&2
 fi
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \

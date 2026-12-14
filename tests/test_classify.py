@@ -98,3 +98,30 @@ def test_gme_default_track():
     assert default_track(b"NESM\x1a\x01\x10\x05" + bytes(120)) == 4
     assert default_track(b"SAP\r\nAUTHOR \"x\"\r\nDEFSONG 2\r\n\xff\xff") == 2
     assert default_track(b"SNES-SPC700") == 0
+
+
+def test_hvl_plan_and_route():
+    from chipserver import classify
+    from chipserver.api import streaming
+    assert classify.PLAYBACK["hvl"] == "hvl"
+    r = streaming.Renderers(hvlpcm="/opt/hvlpcm", prefer_recordings=("midi",))
+    track = {"playback": "hvl", "subsong": 2, "duration": 93.0, "duration_known": 1, "format": "ahx"}
+    plan = r.plan(track, "/music/x.ahx", "/music/x.mp3")      # a recording exists but hvl isn't preferred
+    assert plan.tag == "hvl" and plan.producer == ["/opt/hvlpcm", "/music/x.ahx", "2", "93.00", "48000"]
+    assert not plan.filters
+    loose = r.plan({**track, "duration_known": 0}, "/music/x.ahx", None)
+    assert loose.filters and loose.filters[0].startswith("afade=t=out")
+    assert streaming.Renderers(hvlpcm="/opt/hvlpcm", prefer_recordings=("hvl",)).plan(track, "/music/x.ahx", "/music/x.mp3").tag == "file"
+
+
+def test_hvlpcm_info_if_built():
+    import json, shutil, subprocess
+    import pytest
+    from chipserver import tools
+    tool = tools.find("hvlpcm")
+    if not tool:
+        pytest.skip("native/hvlpcm not built")
+    bad = subprocess.run([tool, "--info", "/dev/null"], capture_output=True, text=True)
+    assert bad.returncode != 0
+    usage = subprocess.run([tool], capture_output=True, text=True)
+    assert usage.returncode == 2 and "usage" in usage.stderr

@@ -7,3 +7,4 @@ tests
 docs
 deploy
 native/sidpcm
+native/hvlpcm

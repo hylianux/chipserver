@@ -10,7 +10,8 @@ from . import classify, config, db, scanner
 
 
 def cmd_scan(cfg, args):
-    stats = scanner.scan(cfg, only=args.source or None, full=args.full, limit=args.limit)
+    exts = {e.strip().lower().lstrip(".") for e in args.ext.split(",")} if args.ext else None
+    stats = scanner.scan(cfg, only=args.source or None, full=args.full, limit=args.limit, exts=exts)
     print(json.dumps(stats, indent=2))
     if not args.no_classify:
         cmd_classify(cfg, args)
@@ -67,6 +68,7 @@ def main(argv=None):
     s = sub.add_parser("scan", help="read new and changed files from the sources, then rebuild tracks")
     s.add_argument("source", nargs="*", help="only these sources (by name)")
     s.add_argument("--full", action="store_true", help="re-read every file, changed or not")
+    s.add_argument("--ext", help="also re-read files with these extensions, e.g. ahx,hvl (after adding a decoder)")
     s.add_argument("--limit", type=int, help="read at most N files per source (testing)")
     s.add_argument("--no-classify", action="store_true")
     s.set_defaults(fn=cmd_scan)

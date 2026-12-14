@@ -60,15 +60,16 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | openmpt | mod xm it s3m mptm mtm med 669 dbm mdl mo3 fc13/14 sfx … (68 extensions) | ffmpeg `-f libopenmpt` (subsong option) |
 | gme | nsf spc vgm gbs hes kss ay sap | `python -m chipserver.pcm gme` (libgme via ctypes) → raw PCM → ffmpeg |
 | sid | sid | `native/sidpcm` (a 100-line libsidplayfp program, builds against 2.x and 3.x) → raw PCM → ffmpeg; no ROMs, so RSID tunes fail |
+| hvl | ahx, hvl | `native/hvlpcm`: the HivelyTracker replayer (bundled in `native/hivelytracker/`, unmodified, BSD-3-Clause) → raw PCM → ffmpeg. The scanner runs `hvlpcm --info` for the title, subsongs and where each subsong ends |
 | midi | mid | FluidSynth fast render (`-F -`, file audio driver: no sound device opened) with a GM soundfont (FluidR3) |
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
-| render | v2m, hsc, rad, d00, amd, bp, ym, sc68, keygen ahx, the SAPs libgme can't read | the matching Winamp recording |
-| none | ahx/hvl in modCollection (834), ~30 broken modules, 1 sc68 | hidden from the API until a decoder exists (HivelyTracker's replayer is small C) |
+| render | v2m, hsc, rad, d00, amd, bp, ym, sc68, the SAPs libgme can't read | the matching Winamp recording |
+| none | ~30 broken modules, 1 sc68 | hidden from the API |
 
 **Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
 says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
-Windows' GS synth, which a recording captures and FluidSynth doesn't. SID and gme are emulated,
-so the 34 GB of recordings are needed only for the formats in the `render` row.
+Windows' GS synth, which a recording captures and FluidSynth doesn't. SID, gme and AHX/HVL are
+emulated, so the 34 GB of recordings are needed only for the formats in the `render` row.
 
 **Lengths.** Durations come from the file (modules, MIDI, gme files that state one). A gme
 file without one is emulated at scan time until libgme reports the end (tunes that stop); a
@@ -204,6 +205,5 @@ report goes to `data/format-sampler.md`. A quick way to hear that every format p
   `deploy/README.md`). Which host runs it, and the read-only mount paths there, are still open.
 - Auth: users in the config with plain-text passwords (Subsonic's token login needs them), or
   `open = true` on a trusted LAN. Built, both options; pick per deployment.
-- Whether 834 AHX/HVL modules justify the HivelyTracker replayer (third-party C source to vendor).
 - MIDI soundfont: FluidR3 GM for now (Debian's fluid-soundfont-gm, 140 MB).
 - Optional later: The Mod Archive lookup by MD5 (needs an API key the user registers).

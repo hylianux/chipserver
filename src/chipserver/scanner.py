@@ -16,7 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import db
+from . import db, tools
 from .config import Config, Source
 from .decoders import gme, openmpt, simple
 
@@ -121,6 +121,25 @@ def _probe_header(kind: str, fn, data: bytes, row: dict, fmt_long: str) -> None:
                duration=h.duration or None, extra=json.dumps(h.extra) if h.extra else None)
 
 
+def _probe_hvl(path: str, row: dict) -> None:
+    """AHX / HVL through native/hvlpcm --info: title, subsongs, and where each subsong ends."""
+    tool = tools.find("hvlpcm", HVLPCM)
+    if not tool:
+        raise RuntimeError("hvlpcm not built")
+    out = subprocess.run([tool, "--info", path], capture_output=True, text=True, timeout=120)
+    if out.returncode:
+        raise RuntimeError(out.stderr.strip() or "hvlpcm failed")
+    info = json.loads(out.stdout)
+    lengths = info["lengths"]
+    row.update(decoder="hvl", format=row["ext"],
+               format_long="HivelyTracker" if row["ext"] == "hvl" else "AHX (Amiga)",
+               title=info["title"] or None, subsongs=info["subsongs"], start_subsong=0,
+               duration=lengths[0] if lengths else None,
+               extra=json.dumps({"tracks": [{"song": i, "duration": d} for i, d in enumerate(lengths)]}))
+
+
+HVLPCM: str | None = None     # set from [render] hvlpcm by the caller, else found on PATH / native/
+
 HEADER_PROBES = {
     "sid": ("sid", simple.sid, "Commodore 64 SID"),
     "psid": ("sid", simple.sid, "Commodore 64 SID"),
@@ -154,6 +173,8 @@ def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
             attempts.append(lambda: _probe_gme(data, row))
         if ext in MIDI_EXTS:
             attempts.append(lambda: _probe_header("midi", simple.midi, data, row, "Standard MIDI"))
+        if ext in ("ahx", "hvl"):
+            attempts.append(lambda: _probe_hvl(path, row))
         if ext in HEADER_PROBES and ext not in ("ahx", "hvl"):
             attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
         attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
@@ -179,7 +200,10 @@ UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(
           + ",".join(f"{c}=excluded.{c}" for c in COLUMNS[2:]))
 
 
-def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None) -> dict:
+def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None,
+         exts: set[str] | None = None) -> dict:
+    global HVLPCM
+    HVLPCM = cfg.hvlpcm
     con = db.connect(cfg.db_path)
     stats = {}
     for src in cfg.sources:
@@ -194,7 +218,7 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
         seen, todo = set(), []
         for rel, size, mtime in walk(src):
             seen.add(rel)
-            if full or known.get(rel) != (size, mtime):
+            if full or known.get(rel) != (size, mtime) or (exts and _ext(rel) in exts):
                 todo.append((rel, size, mtime))
         if limit:
             todo = todo[:limit]

@@ -23,6 +23,7 @@ ROUTES = {
     "gme": "libgme (native)",
     "sid": "libsidplayfp (native)",
     "midi": "FluidSynth (native)",
+    "hvl": "HivelyTracker replayer (native)",
     "direct": "audio file",
     "recording": "Winamp recording",
 }
