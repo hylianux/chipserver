@@ -764,7 +764,7 @@ ENDPOINTS = {
 }
 
 
-def make_endpoint(api: Api):
+def make_endpoint(api: Api, sessions=None):
     async def endpoint(request: Request) -> Response:
         method = request.path_params["method"]
         if method.endswith(".view"):
@@ -778,7 +778,9 @@ def make_endpoint(api: Api):
         p = Params(items)
         fmt, cb = p.get("f"), p.get("callback")
         try:
-            user = api.auth(p)
+            # the web player signs in once and sends a session cookie instead of u/t/s
+            cookie_user = sessions.user(request) if sessions and not p.get("u") else None
+            user = cookie_user or api.auth(p)
             if method in BINARY:
                 return await binary(api, method, user, p, request)
             if method not in ENDPOINTS:

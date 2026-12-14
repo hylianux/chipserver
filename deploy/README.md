@@ -7,8 +7,8 @@ Both target Debian 13 packages: ffmpeg with libopenmpt, libopenmpt 0.7, libgme, 
 The music folders are always mounted or bound **read-only**; the server writes only its catalog
 and render cache (`/data` in Docker, `/var/lib/chipserver` bare-metal).
 
-> Status: milestone 3. The Subsonic API, the render cache and native SID / gme / MIDI playback
-> work; the web player comes next.
+> Status: milestone 4. The Subsonic API, the render cache, native SID / gme / MIDI playback and
+> the web player (open the server's address in a browser) work; big-screen mode comes next.
 
 ## Docker
 

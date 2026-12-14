@@ -174,3 +174,23 @@ def test_playlists(client):
     assert [p["name"] for p in call(client, "getPlaylists")["playlists"]["playlist"]] == ["renamed"]
     call(client, "deletePlaylist", id=pl["id"])
     assert call(client, "getPlaylists")["playlists"].get("playlist", []) == []
+
+
+def test_web_session(client):
+    page = client.get("/")
+    assert page.status_code == 200 and b"chipserver" in page.content and b"static/app.js" in page.content
+    assert client.get("/static/app.js").status_code == 200
+    fresh = TestClient(client.app)
+    assert fresh.get("/web/me").json()["user"] is None
+    assert fresh.post("/web/login", data={"username": "u", "password": "nope"}).status_code == 401
+    r = fresh.post("/web/login", data={"username": "u", "password": "secret"})
+    cookie = r.headers["set-cookie"]
+    assert r.status_code == 200 and "HttpOnly" in cookie and "SameSite=strict" in cookie.replace("Strict", "strict")
+    assert fresh.get("/web/me").json()["user"] == "u"
+    # the cookie stands in for u/t/s on the API
+    body = fresh.get("/rest/ping", params={"f": "json"}).json()["subsonic-response"]
+    assert body["status"] == "ok"
+    fresh.cookies.clear()
+    fresh.cookies.set("chipserver_session", "u:9999999999:forged")
+    assert fresh.get("/rest/ping", params={"f": "json"}).json()["subsonic-response"]["status"] == "failed"
+    fresh.post("/web/logout")

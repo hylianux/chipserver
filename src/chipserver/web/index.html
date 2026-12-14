@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chipserver</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-box">
+    <h1>chipserver</h1>
+    <label>User name <input name="username" autocomplete="username" required autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="login-error" id="login-error" role="alert"></p>
+    <button type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <a href="#/" class="brand">chipserver</a>
+    <nav class="nav">
+      <a href="#/">Home</a>
+      <a href="#/artists">Artists</a>
+      <a href="#/genres">Genres</a>
+      <a href="#/starred">Starred</a>
+      <a href="#/playlists">Playlists</a>
+    </nav>
+    <form id="search-form" class="search" role="search">
+      <input id="search" type="search" placeholder="Search titles, artists, groups…" aria-label="Search">
+    </form>
+    <button id="logout" class="link-button" type="button">Sign out</button>
+  </header>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <aside id="queue" class="queue" hidden>
+    <div class="queue-head"><h2>Queue</h2><button id="queue-clear" class="link-button" type="button">Clear</button></div>
+    <ol id="queue-list"></ol>
+  </aside>
+
+  <footer class="player">
+    <img id="np-cover" class="np-cover" alt="" hidden>
+    <div class="np-text">
+      <a id="np-title" class="np-title"></a>
+      <a id="np-artist" class="np-artist"></a>
+    </div>
+    <div class="controls">
+      <button id="prev" type="button" title="Previous (Shift+←)" aria-label="Previous">⏮</button>
+      <button id="play" type="button" title="Play / pause (Space)" aria-label="Play">▶</button>
+      <button id="next" type="button" title="Next (Shift+→)" aria-label="Next">⏭</button>
+    </div>
+    <div class="seek">
+      <span id="t-now">0:00</span>
+      <input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek">
+      <span id="t-total">0:00</span>
+    </div>
+    <input id="volume" class="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume">
+    <button id="queue-toggle" type="button" title="Queue" aria-label="Queue">☰</button>
+    <audio id="audio" preload="auto"></audio>
+  </footer>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="static/app.js" type="module"></script>
+</body>
+</html>

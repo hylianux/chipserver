@@ -1,30 +1,39 @@
-"""The ASGI app: the Subsonic API under /rest, and (milestone 4) the web player at /."""
+"""The ASGI app: the Subsonic API under /rest, and the web player at /."""
 
 from __future__ import annotations
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import HTMLResponse
-from starlette.routing import Route
+from starlette.responses import FileResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
-from .. import __version__
 from ..config import Config
+from . import web
 from .subsonic import Api, make_endpoint
 
 
 def create_app(cfg: Config) -> Starlette:
     api = Api(cfg)
-    endpoint = make_endpoint(api)
+    sessions = web.Sessions(cfg)
+    endpoint = make_endpoint(api, sessions)
+    login, logout, me = web.routes(sessions)
 
     async def home(request):
-        return HTMLResponse(f"<!doctype html><title>chipserver</title><p>chipserver {__version__}: "
-                            "add this address to a Subsonic client (Feishin, SOFA King). "
-                            "The web player comes in a later version.</p>")
+        return FileResponse(web.STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
     app = Starlette(
-        routes=[Route("/rest/{method}", endpoint, methods=["GET", "POST", "HEAD"]), Route("/", home)],
-        # browsers (Feishin's web build, the coming web player) call the API from other origins
+        routes=[
+            Route("/rest/{method}", endpoint, methods=["GET", "POST", "HEAD"]),
+            Route("/web/login", login, methods=["POST"]),
+            Route("/web/logout", logout, methods=["POST"]),
+            Route("/web/me", me),
+            Mount("/static", StaticFiles(directory=web.STATIC), name="static"),
+            Route("/", home),
+        ],
+        # browsers (Feishin's web build) call the API from other origins; they use u/t/s, never the
+        # session cookie, which is SameSite=Strict
         middleware=[Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
                                allow_headers=["*"], expose_headers=["Content-Length", "Content-Range", "X-Content-Duration"])],
     )

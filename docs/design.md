@@ -96,10 +96,25 @@ that one. One keygen NSF's tune is song 39.
   renders are removed past `cache_max_mb` (default 5 GB); `max_renders` (8) caps concurrent jobs.
 - Speeds measured here: modules 50× realtime, SPC 50×, NSF 60×, MIDI 20–35×, SID 7–10×.
 
-**Web player.** Modules play in the browser through libopenmpt's WebAssembly build (chiptune3.js
-style, an AudioWorklet), which costs no server CPU. Everything else uses the server's stream.
-Big-screen mode: Gamepad API, large focusable tiles, D-pad moves focus, A plays, B goes back,
-shoulder buttons skip.
+**Web player (milestone 4).** A single page at `/` (`src/chipserver/web/`: plain HTML, CSS and
+one ES module, no build step, no third-party code).
+- Sign-in: `POST /web/login` checks the password and sets an HttpOnly, SameSite=Strict cookie
+  (HMAC-signed with `data/web-secret`; the signature covers the password, so changing it ends
+  sessions; 30 days). `/rest` accepts the cookie when a request has no `u`, so the page uses the
+  same API as every client and the password never appears in URLs. `GET /web/me`, `POST /web/logout`.
+- Pages: home (recently added, most played, recently played, random), albums A–Z and the other
+  lists, artists by letter, artist, album, genres, genre, starred, playlists, search. Album and
+  tune stars. Text from files is only ever inserted as text.
+- Playback uses the server's stream for every format (Opus, or MP3 where the browser lacks Opus),
+  so it plays exactly what Feishin and SOFA King play and fills the same cache. The queue, Media
+  Session (media keys, lock screen), keyboard: Space, Shift+←/→, `/` for search. Seeking inside
+  a render the browser can reach uses Range; beyond that it asks again with `timeOffset`.
+- "Download as…" on every tune: the original file, or Opus/MP3/FLAC/WAV from `download`.
+- Not done: playing modules in the browser with libopenmpt's WebAssembly build (no server CPU).
+  It needs a third-party download (libopenmpt.js/.wasm), so it waits for the user's OK.
+
+**Big-screen mode (milestone 5).** Gamepad API, large focusable tiles, D-pad moves focus, A
+plays, B goes back, shoulder buttons skip.
 
 ## What SOFA King calls (checked in `hylianux/sofa-king`, `subsonic.js`)
 
