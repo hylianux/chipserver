@@ -125,3 +125,13 @@ def test_hvlpcm_info_if_built():
     assert bad.returncode != 0
     usage = subprocess.run([tool], capture_output=True, text=True)
     assert usage.returncode == 2 and "usage" in usage.stderr
+
+
+def test_sc68_plan():
+    from chipserver import classify
+    from chipserver.api import streaming
+    assert classify.PLAYBACK["sc68"] == "sc68"
+    r = streaming.Renderers(sc68pcm="/opt/sc68pcm")
+    track = {"playback": "sc68", "subsong": 0, "duration": 52.0, "duration_known": 1, "format": "sc68"}
+    plan = r.plan(track, "/music/x.sc68", "/music/x.wav")
+    assert plan.tag == "sc68" and plan.producer == ["/opt/sc68pcm", "/music/x.sc68", "1", "52.00", "48000"]

@@ -2,13 +2,14 @@
 # Debian 13 packages: ffmpeg (with libopenmpt), libopenmpt 0.7, libgme, libsidplayfp 2.x,
 # fluidsynth with the FluidR3 GM soundfont.
 
-# --- the native helpers: sidpcm (SID, libsidplayfp) and hvlpcm (AHX/HVL, bundled replayer) ---
+# --- the native helpers: sidpcm (SID, libsidplayfp), hvlpcm (AHX/HVL, bundled replayer) and
+#     sc68pcm (SC68, bundled libsc68, GPL-3) ---
 FROM debian:trixie-slim AS native
 RUN apt-get update \
- && apt-get install -y --no-install-recommends g++ make pkg-config libsidplayfp-dev \
+ && apt-get install -y --no-install-recommends g++ make pkg-config libsidplayfp-dev zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 COPY native /src/native
-RUN make -C /src/native sidpcm hvlpcm
+RUN make -C /src/native sidpcm hvlpcm sc68pcm
 
 # --- the server ---
 FROM debian:trixie-slim
@@ -21,7 +22,7 @@ RUN apt-get update \
       python3 python3-venv ca-certificates \
       ffmpeg libopenmpt0t64 libgme0 libsidplayfp6 fluidsynth fluid-soundfont-gm \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=native /src/native/sidpcm /src/native/hvlpcm /usr/local/bin/
+COPY --from=native /src/native/sidpcm /src/native/hvlpcm /src/native/sc68pcm /usr/local/bin/
 
 WORKDIR /opt/chipserver
 COPY pyproject.toml README.md ./

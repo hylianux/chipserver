@@ -61,15 +61,16 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | gme | nsf spc vgm gbs hes kss ay sap | `python -m chipserver.pcm gme` (libgme via ctypes) → raw PCM → ffmpeg |
 | sid | sid | `native/sidpcm` (a 100-line libsidplayfp program, builds against 2.x and 3.x) → raw PCM → ffmpeg; no ROMs, so RSID tunes fail |
 | hvl | ahx, hvl | `native/hvlpcm`: the HivelyTracker replayer (bundled in `native/hivelytracker/`, unmodified, BSD-3-Clause) → raw PCM → ffmpeg. The scanner runs `hvlpcm --info` for the title, subsongs and where each subsong ends |
+| sc68 | sc68 | `native/sc68pcm`: libsc68 3.0.0 (bundled in `native/sc68/`, GPL-3, built with a plain Makefile; see its README) → raw PCM → ffmpeg. 119 of the 120 keygen SC68 files are Amiga (Paula) music, one is YM-2149. The scanner reads the header, asks `sc68pcm --info`, and renders 15 s to catch files libsc68 plays as silence; those fall back to a recording only if the recording has sound |
 | midi | mid | FluidSynth fast render (`-F -`, file audio driver: no sound device opened) with a GM soundfont (FluidR3) |
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
-| render | v2m, hsc, rad, d00, amd, bp, ym, sc68, the SAPs libgme can't read | the matching Winamp recording |
-| none | ~30 broken modules, 1 sc68 | hidden from the API |
+| render | v2m, hsc, rad, d00, amd, bp, ym, the SAPs libgme can't read | the matching Winamp recording |
+| none | ~30 broken modules; 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
 
 **Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
 says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
-Windows' GS synth, which a recording captures and FluidSynth doesn't. SID, gme and AHX/HVL are
-emulated, so the 34 GB of recordings are needed only for the formats in the `render` row.
+Windows' GS synth, which a recording captures and FluidSynth doesn't. SID, gme, AHX/HVL and SC68
+are emulated, so the 34 GB of recordings are needed only for the formats in the `render` row.
 
 **Lengths.** Durations come from the file (modules, MIDI, gme files that state one). A gme
 file without one is emulated at scan time until libgme reports the end (tunes that stop); a

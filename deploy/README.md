@@ -3,8 +3,9 @@
 Two ways, same code: a Docker container, or a bare-metal install (a VM or Proxmox LXC).
 Both target Debian 13 packages: ffmpeg with libopenmpt, libopenmpt 0.7, libgme, libsidplayfp
 2.x (the small `sidpcm` helper is compiled against it), fluidsynth with the FluidR3 GM soundfont.
-`hvlpcm` (AHX/HVL) is built from the bundled HivelyTracker replayer and needs only a C compiler.
-After upgrading from a version without it, run `chipserver scan --ext ahx,hvl` once so the
+`hvlpcm` (AHX/HVL) is built from the bundled HivelyTracker replayer and needs only a C compiler;
+`sc68pcm` (SC68) from the bundled libsc68 (GPL-3), which also needs zlib's headers.
+After upgrading from a version without them, run `chipserver scan --ext ahx,hvl,sc68` once so the
 scanner rereads those files.
 
 The music folders are always mounted or bound **read-only**; the server writes only its catalog

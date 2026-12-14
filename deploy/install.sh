@@ -19,11 +19,11 @@ if [ "${1:-}" != "--no-apt" ]; then
   # libopenmpt's package name differs by release (libopenmpt0t64 on Debian 13 / Ubuntu 24.04+).
   OPENMPT=$(apt-cache show libopenmpt0t64 >/dev/null 2>&1 && echo libopenmpt0t64 || echo libopenmpt0)
   apt-get install -y --no-install-recommends python3 python3-venv ffmpeg "$OPENMPT" libgme0 \
-    fluidsynth fluid-soundfont-gm g++ make pkg-config libsidplayfp-dev
+    fluidsynth fluid-soundfont-gm g++ make pkg-config libsidplayfp-dev zlib1g-dev
 fi
 
-# native helpers: sidpcm (SID; needs g++ and libsidplayfp-dev, installed above) and hvlpcm
-# (AHX/HVL; plain C, replayer bundled)
+# native helpers: sidpcm (SID; needs g++ and libsidplayfp-dev, installed above), hvlpcm
+# (AHX/HVL; plain C, replayer bundled) and sc68pcm (SC68; libsc68 bundled, needs zlib1g-dev)
 if make -C "$SRC/native" sidpcm >/dev/null; then
   install -m 0755 "$SRC/native/sidpcm" /usr/local/bin/sidpcm
 else
@@ -33,6 +33,11 @@ if make -C "$SRC/native" hvlpcm >/dev/null; then
   install -m 0755 "$SRC/native/hvlpcm" /usr/local/bin/hvlpcm
 else
   echo "warning: could not build native/hvlpcm; AHX/HVL tunes will stay hidden" >&2
+fi
+if make -C "$SRC/native" sc68pcm >/dev/null; then
+  install -m 0755 "$SRC/native/sc68pcm" /usr/local/bin/sc68pcm
+else
+  echo "warning: could not build native/sc68pcm; SC68 tunes will play only from recordings" >&2
 fi
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \

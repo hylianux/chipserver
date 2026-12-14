@@ -15,6 +15,7 @@ Rules:
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 import time
@@ -28,9 +29,24 @@ ALBUM_CHUNK = 250          # unknown-artist buckets are split into albums of abo
 UNKNOWN_ARTIST = "Unknown Artist"
 
 # How each decoder will play (milestone 3); 'render' = only via a matching recording.
-PLAYBACK = {"openmpt": "openmpt", "gme": "gme", "sid": "sid", "midi": "midi", "hvl": "hvl", "audio": "direct"}
+PLAYBACK = {"openmpt": "openmpt", "gme": "gme", "sid": "sid", "midi": "midi", "hvl": "hvl", "sc68": "sc68",
+            "audio": "direct"}
 
 _TAG_RE = re.compile(r"\s+(kg|keygen|crk|crack|trn|trainer|intro|patch|installer|loader|dox|unp|cr)\.?$", re.I)
+
+
+def _silent_recording(con, cfg, file_id) -> bool:
+    """True if a recording has no sound above -60 dBFS (checked only for the rare tunes an
+    emulator renders as silence)."""
+    import subprocess
+    r = con.execute("SELECT source, relpath FROM files WHERE id=?", (file_id,)).fetchone()
+    src = next((x for x in cfg.sources if r and x.name == r["source"]), None)
+    if not src:
+        return False
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(src.path / r["relpath"]),
+                          "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.search(r"max_volume: (-?[\d.]+) dB", out.stderr)
+    return bool(m) and float(m.group(1)) < -60
 
 
 def stable_id(*parts) -> str:
@@ -215,6 +231,10 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             album = f"{artist} – Modules" if composer else None   # bucketed below
             render_id = None
         playback = PLAYBACK.get(f["decoder"], "none")
+        if playback == "sc68" and f["extra"] and json.loads(f["extra"]).get("silent"):
+            playback = "none"          # libsc68 renders this one as silence: a recording or nothing
+            if render_id and _silent_recording(con, cfg, render_id):
+                render_id = None       # the recording is silent too: the file itself is broken
         if playback == "none" and render_id:
             playback = "render"
         dur = f["duration"] or 0.0
@@ -224,7 +244,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
             dur = 0.0
         known = dur > 0
-        if not f["duration"] and playback in ("gme", "sid", "hvl") and dur > LOOP_CAP:
+        if not f["duration"] and playback in ("gme", "sid", "hvl", "sc68") and dur > LOOP_CAP:
             # a looping tune whose only length is a long recording (Winamp left running):
             # emulate a few minutes and fade out instead
             dur, known = LOOP_PLAY, False

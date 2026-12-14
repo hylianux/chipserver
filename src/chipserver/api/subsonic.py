@@ -72,7 +72,8 @@ class Api:
         self.now_playing: dict[tuple[str, str], tuple[str, float]] = {}  # (user, client) -> (track, when)
         self.scan_thread: threading.Thread | None = None
         self.cache: dict = {}
-        self.renderers = streaming.Renderers(cfg.sidpcm, cfg.soundfont, cfg.prefer_recordings, cfg.hvlpcm)
+        self.renderers = streaming.Renderers(cfg.sidpcm, cfg.soundfont, cfg.prefer_recordings, cfg.hvlpcm,
+                                             cfg.sc68pcm)
         self.renders = streaming.RenderCache(cfg.data_dir / "cache", cfg.cache_max_mb * 1024 * 1024, cfg.max_renders)
         log.info("renderers: %s", self.renderers.summary())
         db.connect(cfg.db_path).close()   # create / migrate the schema once

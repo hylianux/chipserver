@@ -8,3 +8,6 @@ docs
 deploy
 native/sidpcm
 native/hvlpcm
+native/sc68pcm
+native/sc68/obj
+native/sc68/libsc68.a

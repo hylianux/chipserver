@@ -138,7 +138,33 @@ def _probe_hvl(path: str, row: dict) -> None:
                extra=json.dumps({"tracks": [{"song": i, "duration": d} for i, d in enumerate(lengths)]}))
 
 
+def _probe_sc68(path: str, data: bytes, row: dict) -> None:
+    """SC68 through native/sc68pcm: the header first (title, length; keeps track ids stable),
+    then libsc68's view, and a few seconds of audio to catch tunes it renders as silence."""
+    _probe_header("sc68", simple.sc68, data, row, "SC68 (Atari ST)")
+    tool = tools.find("sc68pcm", SC68PCM)
+    if not tool:
+        return                                         # header only: plays from a recording
+    out = subprocess.run([tool, "--info", path], capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        return
+    info = json.loads(out.stdout)
+    track = min(max(row["start_subsong"], 0), max(info["tracks"] - 1, 0))
+    ti = (info["track_info"][track] or {}) if info["track_info"] else {}
+    pcm = subprocess.run([tool, path, str(track + 1), "15", "8000"], capture_output=True, timeout=60).stdout
+    samples = memoryview(pcm[: len(pcm) // 2 * 2]).cast("h")
+    silent = max((abs(x) for x in samples), default=0) < 33        # below -60 dBFS for 15 s
+    row.update(decoder="sc68", format_long=f"SC68 ({info['hardware'] or 'Atari ST'})",
+               title=row["title"] or ti.get("title") or info["album"],
+               duration=row["duration"] or ti.get("seconds"),
+               subsongs=max(row["subsongs"] or 1, info["tracks"]),
+               extra=json.dumps({"tracks": [{"song": i, "duration": (t or {}).get("seconds")}
+                                            for i, t in enumerate(info["track_info"])],
+                                 "hardware": info["hardware"], "silent": silent}))
+
+
 HVLPCM: str | None = None     # set from [render] hvlpcm by the caller, else found on PATH / native/
+SC68PCM: str | None = None    # likewise, [render] sc68pcm
 
 HEADER_PROBES = {
     "sid": ("sid", simple.sid, "Commodore 64 SID"),
@@ -175,7 +201,9 @@ def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
             attempts.append(lambda: _probe_header("midi", simple.midi, data, row, "Standard MIDI"))
         if ext in ("ahx", "hvl"):
             attempts.append(lambda: _probe_hvl(path, row))
-        if ext in HEADER_PROBES and ext not in ("ahx", "hvl"):
+        if ext == "sc68":
+            attempts.append(lambda: _probe_sc68(path, data, row))
+        if ext in HEADER_PROBES and ext not in ("ahx", "hvl", "sc68"):
             attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
         attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
         if ext in ("ahx", "hvl"):
@@ -202,8 +230,8 @@ UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(
 
 def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None,
          exts: set[str] | None = None) -> dict:
-    global HVLPCM
-    HVLPCM = cfg.hvlpcm
+    global HVLPCM, SC68PCM
+    HVLPCM, SC68PCM = cfg.hvlpcm, cfg.sc68pcm
     con = db.connect(cfg.db_path)
     stats = {}
     for src in cfg.sources:

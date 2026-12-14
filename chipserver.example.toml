@@ -20,11 +20,12 @@ admin = true
 cache_max_mb = 5000               # rendered audio kept on disk; least recently played goes first
 max_renders = 8                   # renders at once
 # Where a Winamp recording of a tune exists (renders source), play it instead of emulating, for
-# these kinds: gme (NSF/SPC/SAP/VGM…), sid, hvl (AHX/HivelyTracker), midi. true = all, false = none.
+# these kinds: gme (NSF/SPC/SAP/VGM…), sid, hvl (AHX/HivelyTracker), sc68, midi. true = all, false = none.
 prefer_recordings = ["midi"]
 # soundfont = "/usr/share/soundfonts/FluidR3_GM.sf2"   # MIDI; default: first GM soundfont found
 # sidpcm = "/usr/local/bin/sidpcm"                       # SID helper; default: PATH or native/sidpcm
 # hvlpcm = "/usr/local/bin/hvlpcm"                       # AHX/HVL helper; default: PATH or native/hvlpcm
+# sc68pcm = "/usr/local/bin/sc68pcm"                     # SC68 helper; default: PATH or native/sc68pcm
 
 [[source]]
 name = "keygen"          # stable id: part of every track id, don't rename after the first scan

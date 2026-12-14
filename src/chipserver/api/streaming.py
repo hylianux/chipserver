@@ -91,9 +91,11 @@ class Renderers:
     """Finds the external tools once: sidpcm, fluidsynth and a soundfont."""
 
     def __init__(self, sidpcm: str | None = None, soundfont: str | None = None,
-                 prefer_recordings: tuple[str, ...] = ("midi",), hvlpcm: str | None = None):
+                 prefer_recordings: tuple[str, ...] = ("midi",), hvlpcm: str | None = None,
+                 sc68pcm: str | None = None):
         self.sidpcm = tools.find("sidpcm", sidpcm)
         self.hvlpcm = tools.find("hvlpcm", hvlpcm)
+        self.sc68pcm = tools.find("sc68pcm", sc68pcm)
         self.fluidsynth = shutil.which("fluidsynth")
         self.soundfont = soundfont or next((p for p in SOUNDFONTS if os.path.exists(p)), None)
         self.prefer_recordings = prefer_recordings
@@ -101,6 +103,7 @@ class Renderers:
     def summary(self) -> str:
         return (f"sid: {self.sidpcm or 'missing (build native/sidpcm)'}; "
                 f"ahx/hvl: {self.hvlpcm or 'missing (build native/hvlpcm)'}; "
+                f"sc68: {self.sc68pcm or 'missing (build native/sc68pcm)'}; "
                 f"midi: {self.fluidsynth or 'fluidsynth missing'} + {self.soundfont or 'no soundfont'}")
 
     def plan(self, track, file_path: str, render_path: str | None) -> Plan:
@@ -125,6 +128,9 @@ class Renderers:
         if pb == "hvl" and self.hvlpcm:
             return Plan("hvl", pcm(2), file_path, filters=fade,
                         producer=[self.hvlpcm, file_path, str(sub), f"{seconds:.2f}", str(RATE)])
+        if pb == "sc68" and self.sc68pcm:
+            return Plan("sc68", pcm(2), file_path, filters=fade,
+                        producer=[self.sc68pcm, file_path, str(sub + 1), f"{seconds:.2f}", str(RATE)])
         if pb == "midi" and self.fluidsynth and self.soundfont:
             # -F renders to stdout as fast as possible; the file driver means no sound device is opened
             return Plan("midi", pcm(2), file_path, producer=[

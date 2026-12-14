@@ -25,3 +25,16 @@ uv run pytest
 
 Then add `http://<host>:4533` as a server in Feishin or SOFA King, with a user from the
 config's `[[user]]` section.
+
+## Third-party code in this repository
+
+Bundled unmodified, each with its licence and a README naming the exact source and version:
+
+| where | what | licence |
+|---|---|---|
+| `native/sc68/` | sc68 3.0.0 (libsc68, file68, unice68) by Benjamin Gerard and contributors, r713; used by `native/sc68pcm` | GPL-3.0-or-later (so `sc68pcm` is GPL-3 too; the server runs it as a separate program) |
+| `native/hivelytracker/` | HivelyTracker replayer by Pete Gordon; used by `native/hvlpcm` | BSD-3-Clause |
+| `src/chipserver/web/vendor/libopenmpt/` | libopenmpt 0.8.10 WebAssembly build by the OpenMPT developers; used by the web player | BSD-3-Clause (bundled parts: see its `licenses/`) |
+
+At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme,
+libsidplayfp, FluidSynth with the FluidR3 GM soundfont, and ffmpeg.

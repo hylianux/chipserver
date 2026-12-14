@@ -24,6 +24,7 @@ ROUTES = {
     "sid": "libsidplayfp (native)",
     "midi": "FluidSynth (native)",
     "hvl": "HivelyTracker replayer (native)",
+    "sc68": "libsc68 (native)",
     "direct": "audio file",
     "recording": "Winamp recording",
 }
