@@ -47,6 +47,13 @@ class Config:
     users: list[User] = field(default_factory=list)
     stream_format: str = "opus"        # opus | mp3 | flac | wav
     stream_bitrate: int = 192          # kbit/s for lossy formats
+    cache_max_mb: int = 5000           # render cache size cap
+    max_renders: int = 8               # renders running at once
+    # playback kinds (gme, sid, midi) for which a matching recording beats our own emulation.
+    # Default: MIDI only, since keygens played it through Windows' GS synth, which FluidSynth isn't.
+    prefer_recordings: tuple[str, ...] = ("midi",)
+    soundfont: str | None = None       # MIDI: GM soundfont (default: first one found in /usr/share)
+    sidpcm: str | None = None          # SID: path to the sidpcm helper (default: on PATH or native/)
 
     @property
     def db_path(self) -> Path:
@@ -68,6 +75,13 @@ def load(path: str | os.PathLike | None = None) -> Config:
                  host=srv.get("host", "0.0.0.0"), port=int(os.environ.get("CHIPSERVER_PORT") or srv.get("port", 4533)),
                  open=bool(srv.get("open", False)), stream_format=srv.get("stream_format", "opus"),
                  stream_bitrate=int(srv.get("stream_bitrate", 192)))
+    rnd = raw.get("render", {})
+    cfg.cache_max_mb = int(rnd.get("cache_max_mb", 5000))
+    cfg.max_renders = int(rnd.get("max_renders", 8))
+    pr = rnd.get("prefer_recordings", ["midi"])
+    cfg.prefer_recordings = ("gme", "sid", "midi") if pr is True else () if pr is False else tuple(pr)
+    cfg.soundfont = rnd.get("soundfont")
+    cfg.sidpcm = rnd.get("sidpcm")
     for u in raw.get("user", []):
         cfg.users.append(User(name=u["name"], password=str(u["password"]), admin=bool(u.get("admin", False))))
     if os.environ.get("CHIPSERVER_USER") and os.environ.get("CHIPSERVER_PASSWORD"):

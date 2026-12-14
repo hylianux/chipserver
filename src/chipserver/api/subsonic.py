@@ -11,6 +11,7 @@ import hmac
 import logging
 import os
 import random
+import secrets
 import re
 import sqlite3
 import threading
@@ -33,7 +34,8 @@ log = logging.getLogger("chipserver.api")
 IGNORED_ARTICLES = ["The", "El", "La", "Los", "Las", "Le", "Les"]
 MAX_PAGE = 500
 
-SONG_SQL = """SELECT t.*, f.relpath, f.size, f.released, f.channels FROM tracks t JOIN files f ON f.id = t.file_id"""
+SONG_SQL = """SELECT t.*, f.relpath, f.size, f.released, f.channels, f.mtime AS file_mtime
+              FROM tracks t JOIN files f ON f.id = t.file_id"""
 
 
 def _iso(ts: int | float | None) -> str | None:
@@ -70,6 +72,9 @@ class Api:
         self.now_playing: dict[tuple[str, str], tuple[str, float]] = {}  # (user, client) -> (track, when)
         self.scan_thread: threading.Thread | None = None
         self.cache: dict = {}
+        self.renderers = streaming.Renderers(cfg.sidpcm, cfg.soundfont, cfg.prefer_recordings)
+        self.renders = streaming.RenderCache(cfg.data_dir / "cache", cfg.cache_max_mb * 1024 * 1024, cfg.max_renders)
+        log.info("renderers: %s", self.renderers.summary())
         db.connect(cfg.db_path).close()   # create / migrate the schema once
         self.users = {u.name: u for u in cfg.users}
         if not cfg.users and not cfg.open:
@@ -588,16 +593,71 @@ class Api:
         return self.getScanStatus(user, p)
 
     # playlists, play queue, radio, podcasts, shares, bookmarks: empty for now
+    # ---- playlists (stored per owner; public ones are visible to everyone) ----------------
+
+    def _playlist_row(self, user, pid, write=False):
+        r = self.q1("SELECT * FROM playlists WHERE id=?", pid)
+        if not r or (r["owner"] != user and not (r["public"] and not write)):
+            raise ApiError(NOT_FOUND, "Playlist not found")
+        return r
+
+    def _playlist(self, r):
+        agg = self.q1("""SELECT COUNT(t.id) n, COALESCE(SUM(t.duration), 0) d FROM playlist_tracks pt
+                         JOIN tracks t ON t.id = pt.track WHERE pt.playlist=?""", r["id"])
+        return {"id": r["id"], "name": r["name"], "comment": r["comment"], "owner": r["owner"],
+                "public": bool(r["public"]), "songCount": agg["n"], "duration": int(agg["d"]),
+                "created": _iso(r["created"]), "changed": _iso(r["changed"]), "coverArt": r["id"]}
+
     def getPlaylists(self, user, p):
-        return {"playlists": {"playlist": []}}
+        rows = self.q("SELECT * FROM playlists WHERE owner=? OR public=1 ORDER BY name COLLATE NOCASE", user)
+        return {"playlists": {"playlist": [self._playlist(r) for r in rows]}}
 
     def getPlaylist(self, user, p):
-        raise ApiError(NOT_FOUND, "Playlist not found")
+        r = self._playlist_row(user, self._need(p, "id"))
+        rows = self.q(SONG_SQL + " JOIN playlist_tracks pt ON pt.track = t.id WHERE pt.playlist=? ORDER BY pt.pos", r["id"])
+        return {"playlist": {**self._playlist(r), "entry": self.songs(user, rows)}}
+
+    def _set_tracks(self, pid, tracks):
+        with self.write_lock:
+            self.con.execute("DELETE FROM playlist_tracks WHERE playlist=?", (pid,))
+            self.con.executemany("INSERT INTO playlist_tracks (playlist, pos, track) VALUES (?,?,?)",
+                                 [(pid, i, t) for i, t in enumerate(tracks)])
+            self.con.execute("UPDATE playlists SET changed=? WHERE id=?", (int(time.time()), pid))
+            self.con.commit()
 
     def createPlaylist(self, user, p):
-        raise ApiError(GENERIC, "Playlists are not supported yet")
+        songs = p.getall("songId")
+        if p.get("playlistId"):       # replaces an existing playlist's songs (and optionally its name)
+            r = self._playlist_row(user, p["playlistId"], write=True)
+            if p.get("name"):
+                self.write("UPDATE playlists SET name=? WHERE id=?", p["name"], r["id"])
+            self._set_tracks(r["id"], songs)
+            pid = r["id"]
+        else:
+            pid = create_playlist(self.con, self.write_lock, user, self._need(p, "name"), songs)
+        return self.getPlaylist(user, Params([("id", pid)]))
 
-    updatePlaylist = deletePlaylist = createPlaylist
+    def updatePlaylist(self, user, p):
+        r = self._playlist_row(user, self._need(p, "playlistId"), write=True)
+        if p.get("name") is not None:
+            self.write("UPDATE playlists SET name=? WHERE id=?", p["name"], r["id"])
+        if p.get("comment") is not None:
+            self.write("UPDATE playlists SET comment=? WHERE id=?", p["comment"], r["id"])
+        if p.get("public") is not None:
+            self.write("UPDATE playlists SET public=? WHERE id=?", int(str(p["public"]).lower() == "true"), r["id"])
+        tracks = [x["track"] for x in self.q("SELECT track FROM playlist_tracks WHERE playlist=? ORDER BY pos", r["id"])]
+        remove = {int(i) for i in p.getall("songIndexToRemove") if i.isdigit()}
+        tracks = [t for i, t in enumerate(tracks) if i not in remove] + p.getall("songIdToAdd")
+        self._set_tracks(r["id"], tracks)
+        return {}
+
+    def deletePlaylist(self, user, p):
+        r = self._playlist_row(user, self._need(p, "id"), write=True)
+        with self.write_lock:
+            self.con.execute("DELETE FROM playlist_tracks WHERE playlist=?", (r["id"],))
+            self.con.execute("DELETE FROM playlists WHERE id=?", (r["id"],))
+            self.con.commit()
+        return {}
 
     def getPlayQueue(self, user, p):
         return {}
@@ -656,6 +716,18 @@ class Api:
             if rf:
                 render = os.path.join(self.paths[rf["source"]], rf["relpath"])
         return r, path, render
+
+
+def create_playlist(con, lock, owner: str, name: str, tracks: list[str], comment: str = "", public: bool = False) -> str:
+    pid = "pl-" + secrets.token_hex(8)
+    now = int(time.time())
+    with lock:
+        con.execute("INSERT INTO playlists (id, name, owner, comment, public, created, changed) VALUES (?,?,?,?,?,?,?)",
+                    (pid, name, owner, comment, int(public), now, now))
+        con.executemany("INSERT INTO playlist_tracks (playlist, pos, track) VALUES (?,?,?)",
+                        [(pid, i, t) for i, t in enumerate(tracks)])
+        con.commit()
+    return pid
 
 
 class Params:
@@ -732,18 +804,29 @@ async def binary(api: Api, method: str, user: str, p: Params, request: Request) 
         raise ApiError(NOT_FOUND, "No avatar")
     sid = api._need(p, "id")
     track, path, render = await run_in_threadpool(api.file_paths, sid)
-    if method == "download":
+    requested = (p.get("format") or "").lower()
+    if method == "download" and requested in ("", "raw"):
         return FileResponse(path, filename=os.path.basename(path), media_type="application/octet-stream")
-    # stream / getTranscodeStream
+    # stream / getTranscodeStream, or download?format=opus|mp3|flac|wav (a rendered file)
     try:
-        src = streaming.source_for(track, path, render)
+        plan = api.renderers.plan(track, path, render)
     except streaming.NotPlayable as e:
         raise ApiError(GENERIC, str(e))
-    requested = (p.get("format") or "").lower()
     fmt, br = streaming.choose_format(requested, Api._int(p, "maxBitRate", 0, 0, None),
                                       api.cfg.stream_format, api.cfg.stream_bitrate)
     try:
         offset = max(0.0, float(p.get("timeOffset") or 0))
     except ValueError:
         offset = 0.0
-    return await streaming.stream(src, fmt, br, offset, track["duration"], raw=requested == "raw")
+    name = None
+    if method == "download":
+        offset = 0.0
+        stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", f"{track['artist']} - {track['title']}").strip(" ._") or track["id"]
+        name = f"{stem[:150]}.{streaming.FORMATS[fmt][1]}"
+    key = streaming.RenderCache.key(track, track["file_mtime"], plan, fmt, br)
+    try:
+        return await streaming.respond(api.renders, key, plan, fmt, br, float(track["duration"]),
+                                       request.headers.get("range"), offset, raw=requested == "raw",
+                                       download_name=name)
+    except streaming.NotPlayable as e:
+        raise ApiError(GENERIC, str(e))

@@ -1,5 +1,16 @@
 # chiptune-server: one container, sources mounted read-only.
-# Debian 13 packages: ffmpeg (with libopenmpt), libopenmpt 0.7, libgme, sidplayfp, fluidsynth.
+# Debian 13 packages: ffmpeg (with libopenmpt), libopenmpt 0.7, libgme, libsidplayfp 2.x,
+# fluidsynth with the FluidR3 GM soundfont.
+
+# --- sidpcm, the small SID renderer (native/sidpcm.cpp) ---
+FROM debian:trixie-slim AS native
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends g++ make pkg-config libsidplayfp-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY native /src/native
+RUN make -C /src/native sidpcm
+
+# --- the server ---
 FROM debian:trixie-slim
 
 ARG UID=1000
@@ -8,9 +19,9 @@ ARG GID=1000
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv ca-certificates \
-      ffmpeg libopenmpt0t64 libgme0 \
+      ffmpeg libopenmpt0t64 libgme0 libsidplayfp6 fluidsynth fluid-soundfont-gm \
  && rm -rf /var/lib/apt/lists/*
-# Milestone 3 adds: sidplayfp (SID) and fluidsynth + a GM soundfont (MIDI).
+COPY --from=native /src/native/sidpcm /usr/local/bin/sidpcm
 
 WORKDIR /opt/chipserver
 COPY pyproject.toml README.md ./

@@ -81,3 +81,20 @@ def test_handle():
     assert handle("4-mat of anarchy") == "4-mat"
     assert handle("maktone^superstars") == "maktone"
     assert handle("Jogeir Liljedahl") == "Jogeir Liljedahl"
+
+
+def test_shipped_configs_parse():
+    from pathlib import Path
+    from chipserver import config
+    root = Path(__file__).resolve().parents[1]
+    for p in (root / "chipserver.example.toml", root / "deploy/docker/chipserver.toml"):
+        cfg = config.load(p)
+        assert [s.name for s in cfg.sources] == ["keygen", "modcollection", "keygen-renders"], p
+        assert cfg.prefer_recordings == ("midi",)
+
+
+def test_gme_default_track():
+    from chipserver.decoders.gme import default_track
+    assert default_track(b"NESM\x1a\x01\x10\x05" + bytes(120)) == 4
+    assert default_track(b"SAP\r\nAUTHOR \"x\"\r\nDEFSONG 2\r\n\xff\xff") == 2
+    assert default_track(b"SNES-SPC700") == 0

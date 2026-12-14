@@ -23,6 +23,7 @@ import unicodedata
 from .config import Config
 
 DEFAULT_DURATION = 180.0
+LOOP_CAP, LOOP_PLAY = 600.0, 300.0   # see "looping tune" below
 ALBUM_CHUNK = 250          # unknown-artist buckets are split into albums of about this size
 UNKNOWN_ARTIST = "Unknown Artist"
 
@@ -223,6 +224,10 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
             dur = 0.0
         known = dur > 0
+        if not f["duration"] and playback in ("gme", "sid") and dur > LOOP_CAP:
+            # a looping tune whose only length is a long recording (Winamp left running):
+            # emulate a few minutes and fade out instead
+            dur, known = LOOP_PLAY, False
         fmt = (f["ext"] or f["format"] or "").lower()
         if src.kind == "keygen":
             genre = "Game Music" if artist == "Freedoom" else "Keygen Music"
@@ -235,7 +240,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             bucket=None if album else f"{src.label} – {album_letter(f['relpath'])}",
             artist_id="ar-" + stable_id(norm_key(artist) or artist),
             genre=genre, created=f["mtime"] // 1_000_000_000, module_title=(f["title"] or "").strip(),
-            track_no=None, duration=round(dur if known else DEFAULT_DURATION, 3), duration_known=int(known),
+            track_no=None, duration=round(dur if dur else DEFAULT_DURATION, 3), duration_known=int(known),
             format=fmt, playback=playback, render_file_id=render_id,
             md5=f["md5"], kind=src.kind, relpath=f["relpath"],
         ))

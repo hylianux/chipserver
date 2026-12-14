@@ -101,9 +101,14 @@ def _probe_gme(data: bytes, row: dict) -> None:
     tracks = gme.probe(data)
     if not tracks:
         raise gme.GmeError("no tracks")
-    t = tracks[0]
+    start = min(gme.default_track(data), len(tracks) - 1)
+    t = tracks[start]
+    if not t.length_known:   # no stated length: find where the tune really ends (None = it loops)
+        measured = gme.measure(data, start)
+        if measured:
+            t.duration, t.length_known = measured, True
     row.update(decoder="gme", format=row["ext"], format_long=t.system, title=t.game, artist=t.author,
-               released=t.copyright, message=t.comment, subsongs=len(tracks),
+               released=t.copyright, message=t.comment, subsongs=len(tracks), start_subsong=start,
                duration=t.duration if t.length_known else None,
                extra=json.dumps({"tracks": [{"song": x.song, "duration": x.duration if x.length_known else None}
                                             for x in tracks]}))

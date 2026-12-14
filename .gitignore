@@ -6,3 +6,4 @@ __pycache__/
 *.db-*
 chipserver.toml
 deploy/docker/.env
+/native/sidpcm

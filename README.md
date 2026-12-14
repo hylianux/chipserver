@@ -3,17 +3,20 @@
 A Subsonic/OpenSubsonic server for tracker modules and chiptunes. It indexes the original files
 and renders audio on demand, so Feishin, SOFA King and other Subsonic clients can play them.
 
-Status: milestone 2 (scanner, catalog and the Subsonic API with streaming). See [docs/design.md](docs/design.md); for Docker and bare-metal/LXC installs see [deploy/README.md](deploy/README.md).
+Status: milestone 3 (scanner, catalog, Subsonic API, on-demand rendering with a disk cache,
+native SID/NSF/SPC/MIDI playback). Next: the web player. See [docs/design.md](docs/design.md); for Docker and bare-metal/LXC installs see [deploy/README.md](deploy/README.md).
 
 ## Run
 
-Needs Python 3.12+, `uv`, ffmpeg (with libopenmpt), and the libopenmpt and libgme shared libraries.
+Needs Python 3.11+, `uv`, ffmpeg (with libopenmpt), the libopenmpt and libgme shared libraries,
+fluidsynth and a GM soundfont (MIDI), and libsidplayfp to build the SID helper (`make -C native`).
 
 ```sh
 cp chipserver.example.toml chipserver.toml   # edit the source paths
 uv run chipserver scan        # read new/changed files (sources are read-only), build tracks
 uv run chipserver classify    # rebuild artists/albums/titles only, no file reads
 uv run chipserver stats
+uv run chipserver sampler     # a "Format sampler" playlist: one track per file extension
 uv run chipserver serve       # Subsonic API on port 4533
 uv run pytest
 ```

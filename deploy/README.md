@@ -1,13 +1,14 @@
 # Deploying chiptune-server
 
 Two ways, same code: a Docker container, or a bare-metal install (a VM or Proxmox LXC).
-Both target Debian 13 packages (ffmpeg with libopenmpt, libopenmpt 0.7, libgme).
+Both target Debian 13 packages: ffmpeg with libopenmpt, libopenmpt 0.7, libgme, libsidplayfp
+2.x (the small `sidpcm` helper is compiled against it), fluidsynth with the FluidR3 GM soundfont.
 
 The music folders are always mounted or bound **read-only**; the server writes only its catalog
 and render cache (`/data` in Docker, `/var/lib/chipserver` bare-metal).
 
-> Status: milestone 2. The Subsonic API and streaming work; the render cache, native SID /
-> gme / MIDI playback and the web player come in later milestones.
+> Status: milestone 3. The Subsonic API, the render cache and native SID / gme / MIDI playback
+> work; the web player comes next.
 
 ## Docker
 
@@ -16,6 +17,7 @@ cd deploy/docker
 cp .env.example .env            # set the three host folders, port, uid/gid
 docker compose build
 docker compose run --rm chipserver scan     # first scan; later ones only read changed files
+docker compose run --rm chipserver sampler  # optional: a "Format sampler" playlist to test every format
 docker compose up -d                        # serve on port 4533
 ```
 
@@ -34,6 +36,7 @@ On Debian 13+ or Ubuntu 24.04+, from a checkout of this repo:
 sudo ./deploy/install.sh          # installs packages, /opt/chipserver, user "chipserver"
 sudoedit /etc/chipserver/chipserver.toml      # set the source paths
 sudo systemctl start chipserver-scan          # first scan (journalctl -fu chipserver-scan)
+sudo -u chipserver CHIPSERVER_CONFIG=/etc/chipserver/chipserver.toml chipserver sampler   # optional
 sudoedit /etc/chipserver/chipserver.toml      # add a [[user]] for your Subsonic clients
 sudo systemctl enable --now chipserver        # the server, port 4533
 ```
@@ -52,6 +55,11 @@ sudo systemctl enable --now chipserver        # the server, port 4533
 - In an unprivileged container, host uids are shifted by 100000, so the files must be
   world-readable (or the uid mapped) for the `chipserver` user to read them.
 - Scanning next to the ZFS pool is much faster than the 33 minutes it takes over NFS.
+
+## Disk use
+
+The render cache keeps finished renders (Opus about 1.4 MB a minute) up to `[render]
+cache_max_mb` (5 GB by default), dropping the least recently played first.
 
 ## Known differences from a newer libopenmpt
 

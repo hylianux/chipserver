@@ -5,6 +5,7 @@ import json
 import shutil
 import struct
 import subprocess
+import urllib.parse
 
 import pytest
 from starlette.testclient import TestClient
@@ -140,3 +141,36 @@ def test_stream_renders_audio(client, tmp_path):
         probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)],
                                           capture_output=True, text=True).stdout)
         assert probe["streams"][0]["codec_name"] == codec
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_render_cache_and_range(client):
+    sid = call(client, "search3", query="keygen tune", songCount=1)["searchResult3"]["song"][0]["id"]
+    first = client.get("/rest/stream", params=creds(id=sid))
+    assert first.status_code == 200 and first.content
+    second = client.get("/rest/stream", params=creds(id=sid))        # now from the cache
+    assert second.headers.get("content-length") == str(len(second.content)) and second.content == first.content
+    part = client.get("/rest/stream", params=creds(id=sid), headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == first.content[10:20]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_download_rendered_flac(client):
+    sid = call(client, "search3", query="keygen tune", songCount=1)["searchResult3"]["song"][0]["id"]
+    r = client.get("/rest/download", params=creds(id=sid, format="flac"))
+    assert r.status_code == 200 and r.content[:4] == b"fLaC"
+    assert "TestGroup - Some App 1.0 kg.flac" in urllib.parse.unquote(r.headers["content-disposition"])
+    raw = client.get("/rest/download", params=creds(id=sid))
+    assert raw.content[1080:1084] == b"M.K."
+
+
+def test_playlists(client):
+    ids = [s["id"] for s in call(client, "search3", query="", songCount=10)["searchResult3"]["song"]]
+    pl = call(client, "createPlaylist", name="mine", songId=ids)["playlist"]
+    assert pl["songCount"] == len(ids) and [e["id"] for e in pl["entry"]] == ids
+    call(client, "updatePlaylist", playlistId=pl["id"], name="renamed", songIndexToRemove=0)
+    got = call(client, "getPlaylist", id=pl["id"])["playlist"]
+    assert got["name"] == "renamed" and [e["id"] for e in got["entry"]] == ids[1:]
+    assert [p["name"] for p in call(client, "getPlaylists")["playlists"]["playlist"]] == ["renamed"]
+    call(client, "deletePlaylist", id=pl["id"])
+    assert call(client, "getPlaylists")["playlists"].get("playlist", []) == []

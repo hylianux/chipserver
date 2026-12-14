@@ -18,7 +18,15 @@ if [ "${1:-}" != "--no-apt" ]; then
   apt-get update
   # libopenmpt's package name differs by release (libopenmpt0t64 on Debian 13 / Ubuntu 24.04+).
   OPENMPT=$(apt-cache show libopenmpt0t64 >/dev/null 2>&1 && echo libopenmpt0t64 || echo libopenmpt0)
-  apt-get install -y --no-install-recommends python3 python3-venv ffmpeg "$OPENMPT" libgme0
+  apt-get install -y --no-install-recommends python3 python3-venv ffmpeg "$OPENMPT" libgme0 \
+    fluidsynth fluid-soundfont-gm g++ make pkg-config libsidplayfp-dev
+fi
+
+# sidpcm: the SID renderer (needs g++ and libsidplayfp-dev, installed above)
+if make -C "$SRC/native" sidpcm >/dev/null; then
+  install -m 0755 "$SRC/native/sidpcm" /usr/local/bin/sidpcm
+else
+  echo "warning: could not build native/sidpcm; SID tunes will play only from recordings" >&2
 fi
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \

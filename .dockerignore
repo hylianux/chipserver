@@ -6,3 +6,4 @@ chipserver.toml
 tests
 docs
 deploy
+native/sidpcm

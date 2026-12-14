@@ -92,6 +92,13 @@ CREATE TABLE IF NOT EXISTS stars (
     user TEXT NOT NULL, item TEXT NOT NULL, kind TEXT NOT NULL, starred_at INTEGER NOT NULL,
     PRIMARY KEY (user, item)
 );
+CREATE TABLE IF NOT EXISTS playlists (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    public INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, changed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playlist_tracks (
+    playlist TEXT NOT NULL, pos INTEGER NOT NULL, track TEXT NOT NULL, PRIMARY KEY (playlist, pos)
+);
 CREATE TABLE IF NOT EXISTS plays (
     user TEXT NOT NULL, track TEXT NOT NULL, count INTEGER NOT NULL, last_played INTEGER NOT NULL,
     PRIMARY KEY (user, track)

@@ -53,24 +53,48 @@ those albums may be lost, but song stars never are.
 
 Changing the presentation rules means re-running `classify`, not rescanning.
 
-## Playback per format (milestones 3–4)
+## Playback per format (milestone 3)
 
 | playback | formats | how |
 |---|---|---|
-| openmpt | mod xm it s3m mptm mtm med 669 dbm mdl mo3 fc13/14 sfx … (68 extensions) | ffmpeg `-f libopenmpt` (subsong option), encode |
-| gme | nsf spc vgm gbs hes kss ay sap | libgme → PCM → ffmpeg encode |
-| sid | sid | `sidplayfp` CLI (or a small libsidplayfp shim) → WAV → encode |
-| midi | mid | FluidSynth + a GM soundfont (size and choice to decide) |
-| direct | mp3/ogg/wav inside the sources | served as is, or transcoded on request |
-| render | v2m, hsc, rad, d00, amd, bp, ym, sc68, ahx (keygen) | the matching Winamp render |
-| none | ahx/hvl in modCollection (867), a few others | hidden from the API until a decoder exists (HivelyTracker replayer is small C) |
+| openmpt | mod xm it s3m mptm mtm med 669 dbm mdl mo3 fc13/14 sfx … (68 extensions) | ffmpeg `-f libopenmpt` (subsong option) |
+| gme | nsf spc vgm gbs hes kss ay sap | `python -m chipserver.pcm gme` (libgme via ctypes) → raw PCM → ffmpeg |
+| sid | sid | `native/sidpcm` (a 100-line libsidplayfp program, builds against 2.x and 3.x) → raw PCM → ffmpeg; no ROMs, so RSID tunes fail |
+| midi | mid | FluidSynth fast render (`-F -`, file audio driver: no sound device opened) with a GM soundfont (FluidR3) |
+| direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
+| render | v2m, hsc, rad, d00, amd, bp, ym, sc68, keygen ahx, the SAPs libgme can't read | the matching Winamp recording |
+| none | ahx/hvl in modCollection (834), ~30 broken modules, 1 sc68 | hidden from the API until a decoder exists (HivelyTracker's replayer is small C) |
 
-**Streaming.** `stream` always returns audio, even for `format=raw`: SOFA King asks for
-`format=raw` and Feishin plays in a browser, and neither can decode a module. The original file
-stays available through `download`. The default output is Opus (Ogg); MP3 is used when the client
-asks or `maxBitRate` needs it. A render is written to the cache whole (about 140× realtime, so a
-3-minute tune takes about 1–2 s), then served with `Content-Length` and `Range`, which gives clients
-seeking. `timeOffset` maps to ffmpeg `-ss`. The cache is LRU, capped by size, under `data/cache/`.
+**Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
+says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
+Windows' GS synth, which a recording captures and FluidSynth doesn't. SID and gme are emulated,
+so the 34 GB of recordings are needed only for the formats in the `render` row.
+
+**Lengths.** Durations come from the file (modules, MIDI, gme files that state one). A gme
+file without one is emulated at scan time until libgme reports the end (tunes that stop); a
+tune still playing after 10 minutes loops. Otherwise the matching recording's length is used,
+else 180 s. Emulated tunes play for that length; a guessed length fades out over the last 8 s.
+A looping gme/SID tune whose only length is a recording over 10 minutes (Winamp left running;
+one NSF recording is 38 minutes) plays 5 minutes with a fade instead.
+
+**Default songs.** NSF and SAP files name the song a player starts with (NSF header byte 7, SAP
+`DEFSONG`); libgme numbers from the first song, so the scanner records the default and plays
+that one. One keygen NSF's tune is song 39.
+
+**Streaming and the cache (milestone 3).** `stream` always returns audio, even for `format=raw`
+(neither client can decode a module); `download` gives the original file, or with
+`format=opus|mp3|flac|wav` a rendered one named "Artist - Title.ext".
+- The first request for a (track, format, bitrate) starts a render job. ffmpeg's output is
+  written to `data/cache/<key>.part` and streamed to the client as it grows, so playback starts
+  within about 0.1–0.5 s. Concurrent requests share the job; it finishes even if the client leaves.
+- Finished renders are served as files: `Content-Length`, `Range` (206), which is what seeking
+  needs. A Range request that arrives mid-render waits for the render (a few seconds).
+- FLAC and WAV need a seekable output for correct headers, so they're rendered whole first.
+- `timeOffset` cuts from the cached render, or renders from that point if there's none.
+- The cache key covers the track, the file's mtime, the decoder route, format, bitrate and a
+  render version, so changed files or settings never serve stale audio. Least recently played
+  renders are removed past `cache_max_mb` (default 5 GB); `max_renders` (8) caps concurrent jobs.
+- Speeds measured here: modules 50× realtime, SPC 50×, NSF 60×, MIDI 20–35×, SID 7–10×.
 
 **Web player.** Modules play in the browser through libopenmpt's WebAssembly build (chiptune3.js
 style, an AudioWorklet), which costs no server CPU. Everything else uses the server's stream.
@@ -118,16 +142,16 @@ shoulder buttons skip.
   comment and its sample/instrument names, which is where tracker musicians wrote their greets
   and credits. Feishin shows it in its lyrics pane.
 - Cover art: a generated pixel sprite per album or artist id (PNG, no image library).
-- Not implemented yet (empty answers or a clear error): playlists, play queue, radio, podcasts,
-  shares, ratings, the transcode-decision extension.
+- Playlists (milestone 3): create, get, update (rename, comment, public, add, remove by index),
+  delete; per owner, public ones visible to all.
+- Not implemented yet (empty answers or a clear error): play queue, radio, podcasts, shares,
+  ratings, the transcode-decision extension.
 - Speed on the full catalog (164k visible songs, 21.7k artists): most calls take 2–80 ms;
   `getArtists` takes 0.5 s (cached until the next classify); paging all songs is an index walk.
 
-**Streaming in milestone 2:** rendered by ffmpeg as it plays, uncached, at about 50× realtime
-for modules. Formats with no native decoder here yet (SID, gme, MIDI) use the Winamp render when
-one exists, otherwise the stream answers "arrives in a later version". `format=raw` sends a
-recording (V2M/AdLib renders, mp3/wav in the sources) as the file itself with Range support;
-for modules it sends the rendered stream.
+**Format sampler.** `chipserver sampler` counts every extension in the sources, picks one playable
+track per (extension, playback route) and saves it as a public "Format sampler" playlist; the
+report goes to `data/format-sampler.md`. A quick way to hear that every format plays.
 
 ## Open decisions (the user's call)
 
@@ -135,5 +159,6 @@ for modules it sends the rendered stream.
   `deploy/README.md`). Which host runs it, and the read-only mount paths there, are still open.
 - Auth: users in the config with plain-text passwords (Subsonic's token login needs them), or
   `open = true` on a trusted LAN. Built, both options; pick per deployment.
-- MIDI soundfont, and whether 867 AHX/HVL modules justify building the Hively replayer.
+- Whether 834 AHX/HVL modules justify the HivelyTracker replayer (third-party C source to vendor).
+- MIDI soundfont: FluidR3 GM for now (Debian's fluid-soundfont-gm, 140 MB).
 - Optional later: The Mod Archive lookup by MD5 (needs an API key the user registers).

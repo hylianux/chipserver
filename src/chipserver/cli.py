@@ -44,6 +44,11 @@ def cmd_stats(cfg, args):
         print(f"  {r['n']:6}  {r['album']}")
 
 
+def cmd_sampler(cfg, args):
+    from . import sampler
+    print(sampler.build(cfg, owner=args.owner, walk=not args.no_walk))
+
+
 def cmd_serve(cfg, args):
     import logging
 
@@ -67,6 +72,10 @@ def main(argv=None):
     s.set_defaults(fn=cmd_scan)
     sub.add_parser("classify", help="rebuild tracks/artists/albums from the catalog (no file reads)").set_defaults(fn=cmd_classify)
     sub.add_parser("stats", help="catalog summary").set_defaults(fn=cmd_stats)
+    s = sub.add_parser("sampler", help="make a 'Format sampler' playlist: one track per file extension")
+    s.add_argument("--owner", help="user who owns the playlist (default: the first admin)")
+    s.add_argument("--no-walk", action="store_true", help="skip counting every file in the sources")
+    s.set_defaults(fn=cmd_sampler)
     s = sub.add_parser("serve", help="run the Subsonic API server")
     s.add_argument("--host")
     s.add_argument("--port", type=int)
