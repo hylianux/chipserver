@@ -33,6 +33,8 @@ Bundled unmodified, each with its licence and a README naming the exact source a
 | where | what | licence |
 |---|---|---|
 | `native/sc68/` | sc68 3.0.0 (libsc68, file68, unice68) by Benjamin Gerard and contributors, r713; used by `native/sc68pcm` | GPL-3.0-or-later (so `sc68pcm` is GPL-3 too; the server runs it as a separate program) |
+| `native/ancient/` | ancient 2.3.0 by Teemu Suutari, decompressors for Amiga and other packers (XPK, PowerPacker, …); used by `native/depack` | BSD-2-Clause (its bzip2 part: `LICENSE.bzip2`) |
+| `native/lhasa/` | lhasa 0.6.0 by Simon Howard, LHA/LZH archive reader (library only); used by `native/depack` | ISC |
 | `native/hivelytracker/` | HivelyTracker replayer by Pete Gordon; used by `native/hvlpcm` | BSD-3-Clause |
 | `src/chipserver/web/vendor/libopenmpt/` | libopenmpt 0.8.10 WebAssembly build by the OpenMPT developers; used by the web player | BSD-3-Clause (bundled parts: see its `licenses/`) |
 

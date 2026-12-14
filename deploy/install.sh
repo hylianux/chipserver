@@ -23,7 +23,8 @@ if [ "${1:-}" != "--no-apt" ]; then
 fi
 
 # native helpers: sidpcm (SID; needs g++ and libsidplayfp-dev, installed above), hvlpcm
-# (AHX/HVL; plain C, replayer bundled) and sc68pcm (SC68; libsc68 bundled, needs zlib1g-dev)
+# (AHX/HVL; plain C, replayer bundled), sc68pcm (SC68; libsc68 bundled, needs zlib1g-dev) and
+# depack (Amiga-packed and LHA-archived modules; ancient and lhasa bundled, needs a C++17 g++)
 if make -C "$SRC/native" sidpcm >/dev/null; then
   install -m 0755 "$SRC/native/sidpcm" /usr/local/bin/sidpcm
 else
@@ -38,6 +39,11 @@ if make -C "$SRC/native" sc68pcm >/dev/null; then
   install -m 0755 "$SRC/native/sc68pcm" /usr/local/bin/sc68pcm
 else
   echo "warning: could not build native/sc68pcm; SC68 tunes will play only from recordings" >&2
+fi
+if make -C "$SRC/native" -j"$(nproc)" depack >/dev/null; then
+  install -m 0755 "$SRC/native/depack" /usr/local/bin/depack
+else
+  echo "warning: could not build native/depack; XPK- and LHA-packed modules will stay hidden" >&2
 fi
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \

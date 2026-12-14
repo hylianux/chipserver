@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 
-from .. import classify, db, scanner
+from .. import classify, db, scanner, unwrap
 from ..config import Config
 from . import covers, streaming
 from .responses import (GENERIC, MISSING_PARAM, NOT_AUTHORIZED, NOT_FOUND, AUTH_NOT_SUPPORTED,
@@ -708,9 +708,14 @@ class Api:
 
     # ---- binary endpoints -----------------------------------------------------------------
 
-    def file_paths(self, sid: str):
+    def file_paths(self, sid: str, original: bool = False):
+        """The track's row, the file to play (a wrapped module's unwrapped copy, unless original),
+        and its recording if it has one."""
         r = self.song_row(sid)
         path = os.path.join(self.paths[r["source"]], r["relpath"])
+        f = self.q1("SELECT md5, extra FROM files WHERE id=?", r["file_id"])
+        if not original and f and f["extra"] and '"wrapped"' in f["extra"]:
+            path = unwrap.cached(self.cfg.data_dir, f["md5"], r["relpath"], path) or path
         render = None
         if r["render_file_id"]:
             rf = self.q1("SELECT source, relpath FROM files WHERE id=?", r["render_file_id"])
@@ -806,9 +811,10 @@ async def binary(api: Api, method: str, user: str, p: Params, request: Request) 
     if method == "getAvatar":
         raise ApiError(NOT_FOUND, "No avatar")
     sid = api._need(p, "id")
-    track, path, render = await run_in_threadpool(api.file_paths, sid)
     requested = (p.get("format") or "").lower()
-    if method == "download" and requested in ("", "raw"):
+    raw = method == "download" and requested in ("", "raw")
+    track, path, render = await run_in_threadpool(api.file_paths, sid, raw)   # raw: the file as it is on disk
+    if raw:
         return FileResponse(path, filename=os.path.basename(path), media_type="application/octet-stream")
     # stream / getTranscodeStream, or download?format=opus|mp3|flac|wav (a rendered file)
     try:

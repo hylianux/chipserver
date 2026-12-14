@@ -56,6 +56,7 @@ class Config:
     sidpcm: str | None = None          # SID: path to the sidpcm helper (default: on PATH or native/)
     hvlpcm: str | None = None          # AHX/HVL: path to the hvlpcm helper (same default)
     sc68pcm: str | None = None         # SC68: path to the sc68pcm helper (same default)
+    depack: str | None = None          # packed/LHA modules: path to the depack helper (same default)
 
     @property
     def db_path(self) -> Path:
@@ -86,6 +87,7 @@ def load(path: str | os.PathLike | None = None) -> Config:
     cfg.sidpcm = rnd.get("sidpcm")
     cfg.hvlpcm = rnd.get("hvlpcm")
     cfg.sc68pcm = rnd.get("sc68pcm")
+    cfg.depack = rnd.get("depack")
     for u in raw.get("user", []):
         cfg.users.append(User(name=u["name"], password=str(u["password"]), admin=bool(u.get("admin", False))))
     if os.environ.get("CHIPSERVER_USER") and os.environ.get("CHIPSERVER_PASSWORD"):

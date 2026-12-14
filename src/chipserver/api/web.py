@@ -103,7 +103,7 @@ def routes(sessions: Sessions, api=None):
             plan = api.renderers.plan(track, path, render)
         except (ApiError, streaming.NotPlayable) as e:
             return JSONResponse({"engine": "server", "error": str(e)})
-        if plan.tag == "openmpt":
+        if plan.tag == "openmpt" and path.startswith(api.paths[track["source"]]):   # not an unwrapped copy
             return JSONResponse({"engine": "openmpt", "subsong": track["subsong"] or 0,
                                  "size": os.path.getsize(path)})
         return JSONResponse({"engine": "server"})

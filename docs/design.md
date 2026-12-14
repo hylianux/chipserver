@@ -65,7 +65,8 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | midi | mid | FluidSynth fast render (`-F -`, file audio driver: no sound device opened) with a GM soundfont (FluidR3) |
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
 | render | v2m, hsc, rad, d00, amd, bp, ym, the SAPs libgme can't read | the matching Winamp recording |
-| none | ~30 broken modules; 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
+| (unwrapped) | modules inside a zip, an Amiga packer (XPK, PowerPacker, …), an LHA archive or a Mac AppleSingle envelope | see "Wrapped files" below; then played like any module |
+| none | ~18 broken modules (truncated, garbled, The Player 4.x, MED 3/4, executables); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
 
 **Recordings or emulation.** Where a Winamp recording exists, `[render] prefer_recordings`
 says which kinds play it instead of our emulation. Default `["midi"]`: keygens played MIDI through
@@ -208,3 +209,24 @@ report goes to `data/format-sampler.md`. A quick way to hear that every format p
   `open = true` on a trusted LAN. Built, both options; pick per deployment.
 - MIDI soundfont: FluidR3 GM for now (Debian's fluid-soundfont-gm, 140 MB).
 - Optional later: The Mod Archive lookup by MD5 (needs an API key the user registers).
+
+## Wrapped files
+
+Some files in the module collection are not modules on the outside: zip archives renamed to the
+module's name, Amiga modules packed with XPK (NUKE, DUKE), an LHA archive, a module still in the
+AppleSingle envelope a Mac copy left around it, and one MP3 named `.mod`. The players of the day
+opened these directly (XPK through xpkmaster.library, zipped modules in ModPlug Player or XMPlay),
+so chipserver does the same:
+
+- When no decoder takes a file, the scanner checks for audio with a module's name (ID3, RIFF/WAVE,
+  OggS, fLaC: probed and played as that audio), then `unwrap.unwrap()` peels up to three layers:
+  zip and AppleSingle/AppleDouble in Python, everything else through `native/depack` (bundled
+  ancient for Amiga and other packers, bundled lhasa for LHA). The inner file is written to
+  `data/unwrapped/<md5>/<inner name>` and probed like any file; `files.extra.wrapped` records the
+  layers and the inner name.
+- Streaming uses that copy (remade from the source file if the cache was cleared). The source
+  file is never changed, and a raw download still sends it as it is on disk. The web player plays
+  these through the server, since its in-browser libopenmpt fetches the raw download.
+- Of the 11 wrapped files, 10 play; `defekt40.mod` unpacks to a "The Player 4.1A" module, which
+  libopenmpt does not read.
+

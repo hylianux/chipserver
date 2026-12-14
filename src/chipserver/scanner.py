@@ -10,13 +10,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import db, tools
+from . import db, tools, unwrap
 from .config import Config, Source
 from .decoders import gme, openmpt, simple
 
@@ -165,6 +166,7 @@ def _probe_sc68(path: str, data: bytes, row: dict) -> None:
 
 HVLPCM: str | None = None     # set from [render] hvlpcm by the caller, else found on PATH / native/
 SC68PCM: str | None = None    # likewise, [render] sc68pcm
+UNWRAP_DIR = None             # the data folder, for unwrapped copies (data/unwrapped/)
 
 HEADER_PROBES = {
     "sid": ("sid", simple.sid, "Commodore 64 SID"),
@@ -193,31 +195,70 @@ def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
         with open(path, "rb") as f:
             data = f.read(MAX_FILE)
         row["md5"] = hashlib.md5(data).hexdigest()
-        errors = []
-        attempts = []
-        if ext in gme.EXTENSIONS:
-            attempts.append(lambda: _probe_gme(data, row))
-        if ext in MIDI_EXTS:
-            attempts.append(lambda: _probe_header("midi", simple.midi, data, row, "Standard MIDI"))
-        if ext in ("ahx", "hvl"):
-            attempts.append(lambda: _probe_hvl(path, row))
-        if ext == "sc68":
-            attempts.append(lambda: _probe_sc68(path, data, row))
-        if ext in HEADER_PROBES and ext not in ("ahx", "hvl", "sc68"):
-            attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
-        attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
-        if ext in ("ahx", "hvl"):
-            attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
-        for attempt in attempts:
-            try:
-                attempt()
+        errors = _probe_data(path, ext, data, row)
+        if not errors:
+            return row
+        if _looks_like_audio(data):                   # an MP3 (or WAV, OGG, FLAC) with a module's name
+            _probe_audio(path, row)
+            row["format"] = _looks_like_audio(data)
+            row["extra"] = json.dumps({"misnamed": True})
+            return row
+        u = unwrap.unwrap(data)
+        if u and UNWRAP_DIR:
+            copy = unwrap.store(UNWRAP_DIR, row["md5"], relpath, u)
+            inner_ext = _ext(u.name or "") or ext
+            if _looks_like_audio(u.data) or inner_ext in AUDIO_EXTS:
+                _probe_audio(copy, row)
+                inner_errors = []
+            else:
+                inner_errors = _probe_data(copy, inner_ext, u.data, row)
+            if not inner_errors:
+                extra = json.loads(row["extra"]) if row["extra"] else {}
+                extra["wrapped"] = {"layers": u.layers, "name": u.name}
+                row["extra"] = json.dumps(extra)
                 return row
-            except Exception as e:  # noqa: BLE001 - every decoder has its own error type
-                errors.append(str(e) or type(e).__name__)
+            errors.append(f"inside {' + '.join(u.layers)}: " + "; ".join(inner_errors))
+            shutil.rmtree(os.path.dirname(copy), ignore_errors=True)   # nothing playable inside
         row["error"] = "; ".join(dict.fromkeys(errors))[:500]
     except Exception as e:  # noqa: BLE001
         row["error"] = f"{type(e).__name__}: {e}"[:500]
     return row
+
+
+def _looks_like_audio(data: bytes) -> str | None:
+    """The audio format a file's first bytes announce (mp3 with an ID3 tag, ogg, flac, wav), if any."""
+    if data[:3] == b"ID3":
+        return "mp3"
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return "wav"
+    return {b"OggS": "ogg", b"fLaC": "flac"}.get(data[:4])
+
+
+def _probe_data(path: str, ext: str, data: bytes, row: dict) -> list[str]:
+    """Try the decoders that fit ext (libopenmpt last, for anything); [] once one worked, else
+    their errors."""
+    errors = []
+    attempts = []
+    if ext in gme.EXTENSIONS:
+        attempts.append(lambda: _probe_gme(data, row))
+    if ext in MIDI_EXTS:
+        attempts.append(lambda: _probe_header("midi", simple.midi, data, row, "Standard MIDI"))
+    if ext in ("ahx", "hvl"):
+        attempts.append(lambda: _probe_hvl(path, row))
+    if ext == "sc68":
+        attempts.append(lambda: _probe_sc68(path, data, row))
+    if ext in HEADER_PROBES and ext not in ("ahx", "hvl", "sc68"):
+        attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
+    attempts.append(lambda: _probe_openmpt(data, row))  # libopenmpt sniffs content, so try it for anything
+    if ext in ("ahx", "hvl"):
+        attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
+    for attempt in attempts:
+        try:
+            attempt()
+            return []
+        except Exception as e:  # noqa: BLE001 - every decoder has its own error type
+            errors.append(str(e) or type(e).__name__)
+    return errors
 
 
 COLUMNS = ["source", "relpath", "size", "mtime", "md5", "ext", "decoder", "error", "format", "format_long",
@@ -229,9 +270,10 @@ UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(
 
 
 def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None,
-         exts: set[str] | None = None) -> dict:
-    global HVLPCM, SC68PCM
-    HVLPCM, SC68PCM = cfg.hvlpcm, cfg.sc68pcm
+         exts: set[str] | None = None, failed: bool = False) -> dict:
+    global HVLPCM, SC68PCM, UNWRAP_DIR
+    HVLPCM, SC68PCM, UNWRAP_DIR = cfg.hvlpcm, cfg.sc68pcm, cfg.data_dir
+    unwrap.DEPACK = cfg.depack
     con = db.connect(cfg.db_path)
     stats = {}
     for src in cfg.sources:
@@ -241,8 +283,8 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
             print(f"[{src.name}] missing: {src.path}", file=sys.stderr)
             continue
         t0 = time.time()
-        known = {r["relpath"]: (r["size"], r["mtime"])
-                 for r in con.execute("SELECT relpath, size, mtime FROM files WHERE source=?", (src.name,))}
+        known = {r["relpath"]: (r["size"], r["mtime"]) if not (failed and r["error"]) else None
+                 for r in con.execute("SELECT relpath, size, mtime, error FROM files WHERE source=?", (src.name,))}
         seen, todo = set(), []
         for rel, size, mtime in walk(src):
             seen.add(rel)

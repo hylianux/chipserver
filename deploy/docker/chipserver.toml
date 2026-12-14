@@ -27,6 +27,7 @@ prefer_recordings = ["midi"]
 # sidpcm = "/usr/local/bin/sidpcm"                       # SID helper; default: PATH or native/sidpcm
 # hvlpcm = "/usr/local/bin/hvlpcm"                       # AHX/HVL helper; default: PATH or native/hvlpcm
 # sc68pcm = "/usr/local/bin/sc68pcm"                     # SC68 helper; default: PATH or native/sc68pcm
+# depack = "/usr/local/bin/depack"                       # unpacks XPK/LHA-wrapped modules; default: PATH or native/depack
 
 [[source]]
 name = "keygen"

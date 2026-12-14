@@ -4,9 +4,11 @@ Two ways, same code: a Docker container, or a bare-metal install (a VM or Proxmo
 Both target Debian 13 packages: ffmpeg with libopenmpt, libopenmpt 0.7, libgme, libsidplayfp
 2.x (the small `sidpcm` helper is compiled against it), fluidsynth with the FluidR3 GM soundfont.
 `hvlpcm` (AHX/HVL) is built from the bundled HivelyTracker replayer and needs only a C compiler;
-`sc68pcm` (SC68) from the bundled libsc68 (GPL-3), which also needs zlib's headers.
+`sc68pcm` (SC68) from the bundled libsc68 (GPL-3), which also needs zlib's headers;
+`depack` (Amiga-packed and LHA-archived modules) from the bundled ancient and lhasa, with a C++17
+compiler. Unwrapped copies are kept in `data/unwrapped/` (a few MB).
 After upgrading from a version without them, run `chipserver scan --ext ahx,hvl,sc68` once so the
-scanner rereads those files.
+scanner rereads those files, and `chipserver scan --failed` once to pick up wrapped modules.
 
 The music folders are always mounted or bound **read-only**; the server writes only its catalog
 and render cache (`/data` in Docker, `/var/lib/chipserver` bare-metal).

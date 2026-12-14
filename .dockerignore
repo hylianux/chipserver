@@ -9,5 +9,7 @@ deploy
 native/sidpcm
 native/hvlpcm
 native/sc68pcm
+native/depack
+native/obj/
 native/sc68/obj
 native/sc68/libsc68.a
