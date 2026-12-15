@@ -49,9 +49,13 @@ class Sessions:
         return f"{urllib.parse.quote(user)}:{expires}:{self._sig(user, expires)}"
 
     def user(self, request: Request) -> str | None:
+        name = self._cookie_user(request)
+        return name or ("guest" if self.cfg.open else None)
+
+    def _cookie_user(self, request: Request) -> str | None:
         value = request.cookies.get(COOKIE)
         if not value:
-            return "guest" if self.cfg.open else None
+            return None
         try:
             name, expires, sig = value.rsplit(":", 2)
             name, expires = urllib.parse.unquote(name), int(expires)
@@ -88,7 +92,9 @@ def routes(sessions: Sessions, api=None):
         user = sessions.user(request)
         if not user:
             return JSONResponse({"user": None, "open": sessions.cfg.open})
-        return JSONResponse({"user": user, "open": sessions.cfg.open})
+        u = sessions.users.get(user)
+        return JSONResponse({"user": user, "open": sessions.cfg.open,
+                             "admin": sessions.cfg.open or bool(u and u.admin)})
 
     async def play(request: Request) -> Response:
         """How the page should play a track: in the browser with libopenmpt (modules), or

@@ -27,6 +27,7 @@ class Source:
     kind: str
     label: str = ""
     renders_of: str | None = None
+    origin: str = "config"             # config: a [[source]] block; web: added in the web player
 
 
 @dataclass
@@ -101,4 +102,27 @@ def load(path: str | os.PathLike | None = None) -> Config:
     names = [s.name for s in cfg.sources]
     if len(set(names)) != len(names):
         raise ValueError("source names must be unique")
+    load_web_sources(cfg)
     return cfg
+
+
+def load_web_sources(cfg: Config) -> None:
+    """Adds the folders added in the web player (the catalog's `sources` table) to cfg.sources,
+    after the config file's; a name the config file already uses is skipped."""
+    import sqlite3
+    db = cfg.db_path
+    if not db.exists():
+        return
+    cfg.sources[:] = [s for s in cfg.sources if s.origin != "web"]
+    taken = {s.name for s in cfg.sources}
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = con.execute("SELECT name, label, path, kind, renders_of FROM sources ORDER BY added").fetchall()
+    except sqlite3.OperationalError:      # a catalog from before web-added folders
+        rows = []
+    finally:
+        con.close()
+    for name, label, path, kind, renders_of in rows:
+        if name not in taken and kind in KINDS:
+            cfg.sources.append(Source(name=name, path=Path(path), kind=kind, label=label,
+                                      renders_of=renders_of, origin="web"))

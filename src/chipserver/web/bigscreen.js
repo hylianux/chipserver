@@ -88,14 +88,18 @@ export function setup({ player, toggleQueue, back }) {
   const body = document.body;
   const isBig = () => body.classList.contains("big");
 
+  let ownFullscreen = false;     // big-screen mode made the page full screen
   function setBig(on) {
     body.classList.toggle("big", on);
     localStorage.setItem("bigScreen", on ? "1" : "0");
     const b = document.querySelector("#big-toggle");
-    if (b) b.setAttribute("aria-pressed", String(on));
+    if (b) {
+      b.setAttribute("aria-pressed", String(on));
+      b.textContent = on ? "Leave big screen" : "Big screen";
+    }
     if (on) {
       if (!document.fullscreenElement && navigator.userActivation?.isActive) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
+        document.documentElement.requestFullscreen?.().then(() => { ownFullscreen = true; }).catch(() => {});
       }
       setTimeout(() => move("down"), 50);
     } else if (document.fullscreenElement) {
@@ -103,6 +107,14 @@ export function setup({ player, toggleQueue, back }) {
     }
   }
   setBig(localStorage.getItem("bigScreen") === "1" || new URLSearchParams(location.search).has("big"));
+  // Escape (or the browser's own control) leaving full screen leaves big-screen mode too. The
+  // browser keeps that Escape to itself, so this is the only way the page learns of it.
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && ownFullscreen) {
+      ownFullscreen = false;
+      if (isBig()) setBig(false);
+    }
+  });
 
   function activate() {
     const el = document.activeElement;

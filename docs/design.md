@@ -263,3 +263,19 @@ when the companion sits next to the module as `<module>.nt` and the module is lo
 - The collection has one: `d/dylandog-m_nt.mod`, an empty template (no AM blocks) for
   `d/dylandog-m.mod`, which sounds the same either way.
 
+## Library management in the web player
+
+- Admins add and remove music folders on the **Library** page: a folder picker over the server's
+  file system (`/web/admin/browse`, admin only, read-only listing), a name and a kind. New folders
+  go in the catalog's `sources` table and `config.load` appends them after the config file's
+  `[[source]]` blocks, so the CLI (`chipserver scan`) sees them too. Overlapping folders are refused.
+  Removing a folder deletes its catalog rows (never files) and rebuilds tracks.
+- Scans started there (`/web/admin/scan`) run in a thread, one at a time, and report progress
+  (listing, reading n of m, organizing); Subsonic's `getScanStatus` sees the same scan.
+- **Tunes** (`/web/tracks`: paged, sorted by title, artist, date added, length or format, filtered by
+  text, format and folder) and **Folders** (`/web/folder`: the source's directory tree, built once per
+  classify and cached) exist because most of this music isn't organized in albums: collections like
+  Modland, the Mod Archive or HVSC sort by composer (and format) with one file per tune, so the
+  synthetic albums (keygen groups, artist or folder buckets) are kept for Subsonic clients but the
+  web player's home page lists tunes instead.
+

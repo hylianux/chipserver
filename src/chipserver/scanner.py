@@ -297,7 +297,10 @@ UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(
 
 
 def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None,
-         exts: set[str] | None = None, failed: bool = False) -> dict:
+         exts: set[str] | None = None, failed: bool = False, progress=None) -> dict:
+    """Reads new and changed files. progress(dict), when given, is called as the scan goes:
+    {source, phase: listing|reading, files, total, done, unreadable}."""
+    report = progress or (lambda d: None)
     global HVLPCM, SC68PCM, UNWRAP_DIR
     HVLPCM, SC68PCM, UNWRAP_DIR = cfg.hvlpcm, cfg.sc68pcm, cfg.data_dir
     unwrap.DEPACK = cfg.depack
@@ -310,6 +313,7 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
             print(f"[{src.name}] missing: {src.path}", file=sys.stderr)
             continue
         t0 = time.time()
+        report(dict(source=src.name, phase="listing", files=0, total=0, done=0, unreadable=0))
         known = {r["relpath"]: (r["size"], r["mtime"]) if not (failed and r["error"]) else None
                  for r in con.execute("SELECT relpath, size, mtime, error FROM files WHERE source=?", (src.name,))}
         seen, todo, listing = set(), [], {}
@@ -333,12 +337,17 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
         for i in range(0, len(gone), 500):
             con.executemany("DELETE FROM files WHERE source=? AND relpath=?", [(src.name, r) for r in gone[i:i + 500]])
         done = failed = 0
-        t1 = last = time.time()
+        report(dict(source=src.name, phase="reading", files=len(seen), total=len(todo), done=0, unreadable=0))
+        t1 = last = shown = time.time()
         with ThreadPoolExecutor(cfg.scan_threads) as ex:
             for row in ex.map(lambda a: probe_file(src, *a), todo):
                 con.execute(UPSERT, [row[c] for c in COLUMNS])
                 done += 1
                 failed += row["decoder"] == "none"
+                if time.time() - shown > 0.5:
+                    shown = time.time()
+                    report(dict(source=src.name, phase="reading", files=len(seen), total=len(todo),
+                                done=done, unreadable=failed))
                 if time.time() - last > 10 or done == len(todo):
                     con.commit()
                     last = time.time()

@@ -29,7 +29,9 @@ docker compose up -d                        # serve on port 4533
 ```
 
 - `chipserver.toml` next to `compose.yaml` is the in-container config; source paths there are
-  the mount points (`/music/...`), not host paths.
+  the mount points (`/music/...`), not host paths. Instead of `[[source]]` blocks you can mount
+  the music and add the folders in the web player (Library, as an admin); its folder picker
+  starts at `/music`.
 - The uid/gid in `.env` must be able to read the music folders.
 - Rescans: run `docker compose run --rm chipserver scan` from host cron, e.g. nightly.
 - Podman works the same (`podman compose`, or `podman run` with the same mounts; rootless needs

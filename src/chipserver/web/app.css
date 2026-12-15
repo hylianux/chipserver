@@ -211,3 +211,43 @@ body.big .hints { display: flex; gap: 28px; justify-content: center; position: f
 body.big .hints b { color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
   border-radius: 5px; padding: 1px 7px; margin-right: 4px; font-weight: 600; }
 #big-toggle[aria-pressed=true] { color: var(--accent); }
+
+/* ---- download menus: opening upward in the player bar ---- */
+.dl.up .dl-menu { top: auto; bottom: 100%; }
+.player .dl summary { font-size: 20px; padding: 4px 8px; }
+.now-downloads { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.now-downloads a { padding: 6px 10px; border-radius: 6px; background: var(--panel-2); }
+.now-downloads a:hover { background: var(--line); }
+
+/* ---- tunes and folders ---- */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.filters input[type=search] { flex: 1 1 260px; }
+.filters input, .filters select, .library input, .library select {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
+.crumbs { margin-bottom: 14px; color: var(--muted); font-size: 1.1em; }
+.folder-list { list-style: none; padding: 0; margin: 0 0 20px; columns: 3 260px; column-gap: 28px; }
+.folder-list li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; break-inside: avoid;
+  border-bottom: 1px solid var(--line); }
+.empty-library { padding: 40px 0; font-size: 1.1em; }
+a.button { display: inline-block; background: var(--accent); color: var(--accent-ink); padding: 9px 16px; border-radius: 6px; font-weight: 600; }
+
+/* ---- library ---- */
+.library .sources { width: 100%; border-collapse: collapse; margin-bottom: 26px; }
+.library .sources th, .library .sources td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.library .numcol { text-align: right; white-space: nowrap; }
+.library .acts { white-space: nowrap; display: flex; gap: 6px; }
+.library .warn, .warn { color: #ff8a7a; }
+.library button.danger { background: none; border: 1px solid #a5483d; color: #ff8a7a; }
+.scan-status { margin: 10px 0 18px; }
+.scan-status .bar { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+.scan-status .bar div { height: 100%; background: var(--accent); transition: width .4s; }
+.add-folder { display: grid; gap: 10px; max-width: 760px; padding: 16px; background: var(--panel); border-radius: var(--radius); }
+.add-folder h2 { margin: 0; }
+.add-folder label { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 8px; }
+.path-row { display: flex; gap: 8px; }
+.path-row input { flex: 1; font-family: ui-monospace, monospace; }
+.dir-list { list-style: none; margin: 0; padding: 4px; max-height: 280px; overflow: auto; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; }
+.dir-list .link-button { color: var(--text); text-align: left; width: 100%; }
+.dir-list .link-button:hover { background: var(--panel-2); }
+.kind-help { margin: 0; font-size: .9em; }

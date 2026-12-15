@@ -26,6 +26,14 @@ uv run pytest
 Then add `http://<host>:4533` as a server in Feishin or SOFA King, with a user from the
 config's `[[user]]` section.
 
+Music folders can also be added without editing the config: open the server's address in a
+browser, sign in as an admin, and use **Library** to pick folders on the server, choose their kind
+and scan them (with progress). Those folders are kept in the catalog (`sources` table); the
+config's `[[source]]` blocks still work and show up there too, marked "config file". The web
+player browses by **Tunes** (every title, with sorting and filters) and **Folders** (the folders
+as they are on disk), besides artists and albums, and each tune can be downloaded as its original
+file or rendered to Opus, MP3, FLAC or WAV.
+
 ## Third-party code in this repository
 
 Bundled unmodified, each with its licence and a README naming the exact source and version:

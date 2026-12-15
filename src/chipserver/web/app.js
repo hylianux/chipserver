@@ -52,6 +52,18 @@ async function api(method, params) {
   return body;
 }
 
+async function webJson(path, params = {}, body) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null && v !== "") q.set(k, v);
+  const r = await fetch(`web/${path}${q.size ? `?${q}` : ""}`, body === undefined ? { credentials: "same-origin" }
+    : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401) { showLogin(); throw new ApiError(10, "Not signed in"); }
+  const data = await r.json();
+  if (!r.ok || data.error) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+let me = { admin: false };
+
 const coverUrl = (id, size = 300) => restUrl("getCoverArt", { id, size });
 const AUDIO = (() => {
   const probe = document.createElement("audio");
@@ -124,19 +136,25 @@ function starButton(item, kind) {
 
 const DOWNLOADS = [["", "Original file"], ["opus", "Opus"], ["mp3", "MP3"], ["flac", "FLAC"], ["wav", "WAV"]];
 
-function downloadMenu(song) {
-  const menu = h("details", { class: "dl" },
-    h("summary", { title: "Download as…", "aria-label": "Download as…" }, "⤓"),
-    h("div", { class: "dl-menu" }, DOWNLOADS.map(([fmt, label]) =>
-      h("a", { href: restUrl("download", { id: song.id, format: fmt || undefined }), download: "" },
-        fmt ? label : `${label} (.${song.suffix})`))));
+function downloadLinks(song) {
+  return DOWNLOADS.map(([fmt, label]) =>
+    h("a", { href: restUrl("download", { id: song.id, format: fmt || undefined }), download: "",
+      title: fmt ? `Rendered to ${label}` : "The tracker file itself, as it is on disk" },
+      fmt ? `Rendered ${label}` : `${label} (.${song.suffix})`));
+}
+
+function downloadMenu(song, { up = false, label = "⤓" } = {}) {
+  const menu = h("details", { class: "dl" + (up ? " up" : "") },
+    h("summary", { title: "Download: the original file, or rendered audio", "aria-label": "Download" }, label),
+    h("div", { class: "dl-menu" }, downloadLinks(song)));
   menu.addEventListener("click", (e) => e.stopPropagation());
   return menu;
 }
 
-function songTable(songs, { showAlbum = true, showArtist = true } = {}) {
-  const rows = songs.map((s, i) => {
-    const tr = h("tr", { class: "song", dataset: { id: s.id }, tabindex: "0" },
+function songRows(songs, { showAlbum = true, showArtist = true, start = 0, all = songs } = {}) {
+  return songs.map((s, j) => {
+    const i = start + j;
+    const tr = h("tr", { class: "song" + (player.song?.id === s.id ? " playing" : ""), dataset: { id: s.id }, tabindex: "0" },
       h("td", { class: "num" }, i + 1),
       h("td", { class: "title" }, s.title),
       showArtist && h("td", {}, artistLink(s)),
@@ -144,12 +162,17 @@ function songTable(songs, { showAlbum = true, showArtist = true } = {}) {
       h("td", { class: "fmt" }, h("span", { class: "badge" }, s.suffix)),
       h("td", { class: "dur" }, fmtTime(s.duration)),
       h("td", { class: "acts" }, starButton(s, "song"), downloadMenu(s)));
-    const play = () => player.playList(songs, i);
+    const play = () => player.playList(all, i);
     tr.addEventListener("dblclick", play);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") play(); });
     tr.querySelector(".title").addEventListener("click", play);
     return tr;
   });
+}
+
+function songTable(songs, opts = {}) {
+  const { showAlbum = true, showArtist = true } = opts;
+  const rows = songRows(songs, opts);
   return h("table", { class: "songs" },
     h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"),
       showArtist && h("th", {}, "Artist"), showAlbum && h("th", {}, "Album"),
@@ -186,24 +209,123 @@ const albumList = (type, extra = {}) => (offset, size) =>
 
 const pages = {
   async home() {
-    const view = h("div", {},
-      h("div", { class: "page-head" }, h("h1", {}, "Home"),
-        h("button", { type: "button", onclick: playRandom }, "Play 50 random tunes")));
-    for (const [title, type] of [["Recently added", "newest"], ["Most played", "frequent"],
-                                 ["Recently played", "recent"], ["Random albums", "random"]]) {
-      const albums = (await api("getAlbumList2", { type, size: 12 })).albumList2.album || [];
-      if (albums.length) {
-        view.append(section(title, h("div", { class: "grid" }, albums.map(albumTile)),
-          h("a", { class: "see-all", href: `#/albums/${type}` }, "See all")));
-      }
+    const f = await webJson("filters");
+    const view = h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Home"),
+      f.total ? h("button", { type: "button", onclick: playRandom, dataset: { autofocus: "" } }, "Play 50 random tunes") : null));
+    if (!f.total) {
+      view.append(h("div", { class: "empty-library" },
+        h("p", {}, "There's no music here yet."),
+        me.admin ? h("p", {}, h("a", { class: "button", href: "#/library" }, "Add a music folder"))
+          : h("p", { class: "sub" }, "An admin can add music folders on the Library page.")));
+      return view;
     }
+    view.append(h("p", { class: "sub" }, `${f.total.toLocaleString()} tunes in ${f.formats.length} formats. `,
+      h("a", { href: "#/tunes" }, "Browse all tunes"), " · ", h("a", { href: "#/folders" }, "Browse folders")));
+    const [played, added, random] = await Promise.all([
+      webJson("tracks", { sort: "played", size: 10 }),
+      webJson("tracks", { sort: "added", size: 10 }),
+      api("getRandomSongs", { size: 10 }).then((r) => r.randomSongs.song || []),
+    ]);
+    if (played.song.length) view.append(section("Recently played", songTable(played.song)));
+    view.append(section("Recently added", songTable(added.song),
+      h("a", { class: "see-all", href: "#/tunes/added" }, "See all")));
+    view.append(section("Some random tunes", songTable(random)));
     return view;
   },
 
-  async albums(type) {
-    const titles = { newest: "Recently added", frequent: "Most played", recent: "Recently played",
-      random: "Random albums", alphabeticalByName: "Albums A–Z", starred: "Starred albums" };
-    return h("div", {}, h("h1", {}, titles[type] || "Albums"), pagedAlbums(albumList(type)));
+  async tunes(sort = "title") {
+    const f = await webJson("filters");
+    const state = { sort, q: "", format: "", source: "" };
+    const opt = (value, label, cur) => h("option", { value, selected: value === cur }, label);
+    const head = h("h1", {}, "Tunes");
+    const count = h("span", { class: "sub" });
+    const body = h("tbody");
+    const more = h("button", { class: "more", type: "button" }, "More");
+    const list = [];
+    let total = 0, token = 0;
+    async function load(reset) {
+      const my = reset ? ++token : token;
+      if (reset) { list.length = 0; body.replaceChildren(); }
+      more.disabled = true;
+      const r = await webJson("tracks", { ...state, offset: list.length, size: 100 });
+      if (my !== token) return;
+      total = r.total;
+      const start = list.length;
+      list.push(...r.song);
+      body.append(...songRows(r.song, { start, all: list }));
+      count.textContent = `${total.toLocaleString()} tunes`;
+      more.hidden = list.length >= total;
+      more.disabled = false;
+    }
+    let typing;
+    const search = h("input", { type: "search", placeholder: "Filter by title, artist, file name…", "aria-label": "Filter tunes",
+      oninput: (e) => { clearTimeout(typing); typing = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); } });
+    const sel = (key, options, label) => h("select", { "aria-label": label,
+      onchange: (e) => { state[key] = e.target.value; load(true); } }, options);
+    const bar = h("div", { class: "filters" }, search,
+      sel("sort", [opt("title", "Title A–Z", sort), opt("artist", "Artist", sort), opt("added", "Recently added", sort),
+                   opt("length", "Longest", sort), opt("format", "Format", sort)], "Sort by"),
+      sel("format", [opt("", "All formats", ""), ...f.formats.map((x) => opt(x.name, `${x.name} (${x.count.toLocaleString()})`, ""))], "Format"),
+      f.sources.length > 1 ? sel("source", [opt("", "All folders", ""), ...f.sources.map((x) => opt(x.name, x.label, ""))], "Folder") : null,
+      h("button", { type: "button", onclick: () => player.playList(list, 0) }, "Play these"),
+      h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle these"));
+    more.addEventListener("click", () => load(false));
+    await load(true);
+    return h("div", {}, h("div", { class: "page-head" }, head, count), bar,
+      h("table", { class: "songs" },
+        h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
+          h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
+        body), more);
+  },
+
+  async folders(source = "", ...rest) {
+    const path = rest.join("/");
+    const r = await webJson("folder", { source, path, size: 300 });
+    const crumbs = [h("a", { href: "#/folders" }, "Folders")];
+    if (r.source) {
+      crumbs.push(" / ", h("a", { href: `#/folders/${enc(r.source)}` }, r.label));
+      let acc = "";
+      for (const part of r.path ? r.path.split("/") : []) {
+        acc = acc ? `${acc}/${part}` : part;
+        crumbs.push(" / ", h("a", { href: `#/folders/${enc(r.source)}/${acc.split("/").map(enc).join("/")}` }, part));
+      }
+    }
+    const view = h("div", {}, h("nav", { class: "crumbs" }, crumbs));
+    if (r.dirs.length) {
+      view.append(h("ul", { class: "folder-list" }, r.dirs.map((d) =>
+        h("li", {}, h("a", { href: `#/folders/${enc(d.source)}/${d.path ? d.path.split("/").map(enc).join("/") : ""}` }, "📁 ", d.name),
+          h("span", { class: "count" }, `${d.count.toLocaleString()} tunes`)))));
+    }
+    if (r.song.length) {
+      const list = [...r.song];
+      const body = h("tbody", {}, songRows(list, { all: list }));
+      const more = h("button", { class: "more", type: "button", hidden: list.length >= r.total }, "More");
+      more.addEventListener("click", async () => {
+        const n = await webJson("folder", { source, path, offset: list.length, size: 300 });
+        const start = list.length;
+        list.push(...n.song);
+        body.append(...songRows(n.song, { start, all: list }));
+        more.hidden = list.length >= r.total;
+      });
+      view.append(h("div", { class: "page-head" }, h("h2", {}, `${r.total.toLocaleString()} tunes here`),
+        h("button", { type: "button", onclick: () => player.playList(list, 0) }, "Play"),
+        h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle")),
+        h("table", { class: "songs" },
+          h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
+            h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))), body), more);
+    }
+    if (!r.dirs.length && !r.song.length) view.append(h("p", { class: "empty" }, "Nothing here."));
+    return view;
+  },
+
+  async albums(type = "alphabeticalByName") {
+    const titles = { alphabeticalByName: "A–Z", newest: "Recently added", frequent: "Most played",
+      recent: "Recently played", random: "Random", starred: "Starred" };
+    return h("div", {}, h("h1", {}, "Albums"),
+      h("p", { class: "sub" }, "Keygen groups get one album each; other tunes are grouped by artist, or by folder when the artist isn't known."),
+      h("nav", { class: "letters" }, Object.entries(titles).map(([k, v]) =>
+        h("a", { href: `#/albums/${k}`, class: k === type ? "on" : "" }, v))),
+      pagedAlbums(albumList(type)));
   },
 
   async artists(letter) {
@@ -312,8 +434,135 @@ const pages = {
           h("button", { type: "button", onclick: () => player.next() }, "Next ⏭"),
           h("button", { type: "button", onclick: () => toggleQueue() }, "Queue"),
           starButton(s, "song")),
+        h("div", { class: "now-downloads" }, h("span", { class: "sub" }, "Download: "), downloadLinks(s)),
         player.index + 1 < player.queue.length
           ? h("p", { class: "sub" }, `Next: ${player.queue[player.index + 1].title} – ${player.queue[player.index + 1].artist}`) : null));
+  },
+
+  async library() {
+    if (!me.admin) return h("p", { class: "empty" }, "Only admins can change the library.");
+    const view = h("div", { class: "library" });
+    const status = h("div", { class: "scan-status", role: "status" });
+    const list = h("div");
+    let data;
+
+    async function refresh() {
+      data = await webJson("admin/sources");
+      list.replaceChildren(data.sources.length ? h("table", { class: "sources" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Folder"), h("th", {}, "Kind"), h("th", {}, "Files"), h("th", {}, "Tunes"), h("th", {}))),
+        h("tbody", {}, data.sources.map((s) => h("tr", {},
+          h("td", {}, h("b", {}, s.label), h("br"), h("span", { class: "sub" }, s.path),
+            s.exists ? null : h("span", { class: "warn" }, " (missing)")),
+          h("td", {}, s.kind_label, s.renders_of ? ` (${s.renders_of})` : ""),
+          h("td", { class: "numcol" }, s.files.toLocaleString(), s.unreadable ? h("span", { class: "sub" }, ` (${s.unreadable} unreadable)`) : ""),
+          h("td", { class: "numcol" }, s.tunes.toLocaleString()),
+          h("td", { class: "acts" },
+            h("button", { type: "button", onclick: () => startScan({ source: s.name }) }, "Scan"),
+            s.origin === "web"
+              ? h("button", { type: "button", class: "danger", onclick: () => remove(s) }, "Remove")
+              : h("span", { class: "sub", title: "Set in the config file" }, "config file"))))))
+        : h("p", { class: "empty" }, "No music folders yet. Add one below."));
+      showScan(data.scan);
+    }
+
+    function showScan(st) {
+      if (!st || (!st.running && !st.finished)) { status.replaceChildren(); return; }
+      const label = data?.sources.find((s) => s.name === st.source)?.label || st.source || "";
+      let text;
+      if (st.phase === "listing") text = `Listing files in ${label}…`;
+      else if (st.phase === "reading") text = `Reading ${label}: ${st.done.toLocaleString()} of ${st.total.toLocaleString()} new or changed files`
+        + (st.unreadable ? ` (${st.unreadable} unreadable)` : "");
+      else if (st.phase === "organizing") text = "Organizing tunes into artists and albums…";
+      else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.`;
+      else if (st.phase === "failed") text = `Scan failed: ${st.error}`;
+      else text = "Starting…";
+      const pct = st.phase === "reading" && st.total ? (st.done / st.total) * 100 : st.phase === "organizing" || st.phase === "done" ? 100 : 0;
+      status.replaceChildren(h("p", {}, text), st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null);
+    }
+
+    let polling = false;
+    async function poll() {
+      if (polling) return;
+      polling = true;
+      try {
+        while (location.hash === "#/library") {
+          const st = await webJson("admin/scan");
+          showScan(st);
+          if (!st.running) { await refresh(); break; }
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      } finally { polling = false; }
+    }
+
+    async function startScan(body) {
+      try { showScan(await webJson("admin/scan", {}, body)); poll(); } catch (e) { toast(e.message); }
+    }
+
+    async function remove(s) {
+      if (!confirm(`Remove “${s.label}” from the library? Its ${s.tunes} tunes disappear from the player; the files on disk aren't touched.`)) return;
+      try { await webJson("admin/sources/remove", {}, { name: s.name }); toast(`Removed ${s.label}`); refresh(); } catch (e) { toast(e.message); }
+    }
+
+    // ---- add a folder: browse the server's folders ----
+    const pathInput = h("input", { type: "text", "aria-label": "Folder path", spellcheck: "false" });
+    const dirList = h("ul", { class: "dir-list" });
+    const browseErr = h("p", { class: "warn" });
+    async function browse(path) {
+      try {
+        const r = await webJson("admin/browse", { path });
+        browseErr.textContent = "";
+        pathInput.value = r.path;
+        dirList.replaceChildren(
+          ...(r.parent ? [h("li", {}, h("button", { type: "button", class: "link-button", onclick: () => browse(r.parent) }, "⬑ up"))] : []),
+          ...r.dirs.map((d) => h("li", {}, h("button", { type: "button", class: "link-button",
+            onclick: () => browse(r.path.replace(/\/$/, "") + "/" + d) }, "📁 ", d))));
+        if (!r.dirs.length) dirList.append(h("li", { class: "sub" }, "(no folders inside)"));
+        if (!labelInput.dataset.touched) labelInput.value = r.path.split("/").filter(Boolean).pop() || "";
+      } catch (e) { browseErr.textContent = e.message; }
+    }
+    pathInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); browse(pathInput.value); } });
+    const labelInput = h("input", { type: "text", "aria-label": "Name", oninput: (e) => { e.target.dataset.touched = "1"; } });
+    const kindSel = h("select", { "aria-label": "Kind" });
+    const rendersSel = h("select", { "aria-label": "Recordings of" });
+    const rendersRow = h("label", { hidden: true }, "Recordings of ", rendersSel);
+    kindSel.addEventListener("change", () => {
+      rendersRow.hidden = kindSel.value !== "renders";
+      rendersSel.replaceChildren(...(data?.sources || []).filter((s) => s.kind !== "renders").map((s) => h("option", { value: s.name }, s.label)));
+    });
+    const addForm = h("form", { class: "add-folder", onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await webJson("admin/sources/add", {}, { path: pathInput.value, label: labelInput.value, kind: kindSel.value,
+          renders_of: kindSel.value === "renders" ? rendersSel.value : null, scan: true });
+        labelInput.dataset.touched = "";
+        toast("Added; scanning it now");
+        await refresh();
+        poll();
+      } catch (err) { toast(err.message); }
+    } },
+      h("h2", {}, "Add a music folder"),
+      h("p", { class: "sub" }, "Folders on the server. They're only read, never changed. Subfolders are included."),
+      h("div", { class: "path-row" }, pathInput, h("button", { type: "button", onclick: () => browse(pathInput.value) }, "Go")),
+      browseErr, dirList,
+      h("label", {}, "Name ", labelInput),
+      h("label", {}, "Kind ", kindSel),
+      h("p", { class: "sub kind-help" },
+        "Music collection: any folder of modules, chiptunes and so on; artists come from the files. ",
+        "Keygen music: one subfolder per cracking group, which becomes the artist. ",
+        "Recordings: MP3/WAV/… renders of another folder's tunes, used for tunes that can't be played directly."),
+      rendersRow,
+      h("button", { type: "submit" }, "Add folder and scan it"));
+
+    await refresh();
+    kindSel.replaceChildren(...data.kinds.map((k) => h("option", { value: k.value }, k.label)));
+    browse("");
+    if (data.scan?.running) poll();
+    view.append(h("div", { class: "page-head" }, h("h1", {}, "Library"),
+      h("button", { type: "button", onclick: () => startScan({}) }, "Scan all folders"),
+      h("button", { type: "button", title: "Read every file again, changed or not (slow)", onclick: () => startScan({ full: true }) }, "Re-read everything")),
+      h("p", { class: "sub" }, "A scan reads new and changed files, then sorts tunes into artists and albums. You can keep listening while it runs."),
+      status, list, addForm);
+    return view;
   },
 
   async search(query) {
@@ -338,8 +587,15 @@ function shuffle(a) {
 }
 
 async function playRandom() {
-  const songs = (await api("getRandomSongs", { size: 50 })).randomSongs.song || [];
-  player.playList(songs, 0);
+  try {
+    const songs = (await api("getRandomSongs", { size: 50 })).randomSongs.song || [];
+    if (!songs.length) { toast("No tunes to play yet"); return; }
+    player.playList(songs, 0);
+    toast(`Playing 50 random tunes, starting with “${songs[0].title}”`);
+    if (!big?.isBig() && $("#queue").hidden) toggleQueue();
+  } catch (e) {
+    toast(`Couldn't get random tunes: ${e.message}`);
+  }
 }
 
 // ---- router -------------------------------------------------------------------------------
@@ -483,7 +739,10 @@ const player = {
           if (token !== this.token) return;
           this.engine = "mod";
           this.offset = 0;
-          if (!paused) await mods.play();
+          if (!paused) {
+            await mods.play();
+            if (mods.ctx?.state !== "running") blocked({ name: "NotAllowedError" });
+          }
           setPlaying(!paused);
           showEngine();
           return;
@@ -497,7 +756,7 @@ const player = {
     this.engine = "audio";
     this.offset = offset;
     audio.src = restUrl("stream", { id: s.id, format: AUDIO, timeOffset: offset || undefined });
-    if (!paused) audio.play().catch(() => {});
+    if (!paused) audio.play().catch(blocked);
     showEngine();
   },
 
@@ -541,6 +800,11 @@ const player = {
   },
 };
 
+function blocked(e) {
+  if (e?.name === "NotAllowedError") toast("The browser blocked playback until you interact with the page: press ▶");
+  else if (e?.name !== "AbortError") console.warn("play failed:", e);
+}
+
 function setPlaying(on) {
   const np = $("#now-play");
   if (np) np.textContent = on ? "⏸ Pause" : "▶ Play";
@@ -567,6 +831,7 @@ function showNowPlaying(s) {
   title.href = "#/now";
   artist.textContent = `${s.artist} · ${s.suffix}`;
   artist.href = s.artistId ? `#/artist/${enc(s.artistId)}` : "#/";
+  $("#np-download").replaceChildren(downloadMenu(s, { up: true }));
   $("#t-total").textContent = fmtTime(s.duration);
   $("#seek").max = s.duration;
   $("#seek").value = 0;
@@ -674,7 +939,9 @@ window.chipserver = { player, mods, api, big };
 
 async function start() {
   const r = await fetch("web/me", { credentials: "same-origin" });
-  if (!r.ok || !(await r.json()).user) { showLogin(); return; }
+  me = r.ok ? await r.json() : { user: null };
+  if (!me.user) { showLogin(); return; }
+  $("#nav-library").hidden = !me.admin;
   $("#login").hidden = true;
   $("#app").hidden = false;
   route();
