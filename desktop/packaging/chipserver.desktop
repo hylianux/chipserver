@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=chipserver
+Comment=Tracker modules and chiptunes: a chipserver window, or a server for local music
+Exec=chipserver-desktop
+Icon=chipserver-desktop
+Terminal=false
+Categories=AudioVideo;Audio;Player;

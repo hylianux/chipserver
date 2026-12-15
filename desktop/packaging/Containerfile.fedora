@@ -1,0 +1,10 @@
+# Builds the Fedora package (.rpm) on Fedora, against Fedora's libraries.
+# Used by packaging/build-packages.sh.
+FROM fedora:latest
+RUN dnf install -y gcc gcc-c++ make pkgconf-pkg-config curl git file \
+      webkit2gtk4.1-devel gtk3-devel libsoup3-devel librsvg2-devel openssl-devel \
+      libsidplayfp-devel zlib-devel nodejs npm \
+ && dnf clean all
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path

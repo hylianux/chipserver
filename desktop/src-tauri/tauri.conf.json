@@ -24,17 +24,45 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "category": "Music",
     "shortDescription": "Tracker modules and chiptunes, on your desktop",
     "licenseFile": "../../LICENSE",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
     "resources": {
       "resources/chipserver/": "chipserver/"
     },
     "linux": {
       "deb": {
-        "depends": ["ffmpeg", "libopenmpt0t64 | libopenmpt0", "libgme0", "libxmp4", "libsidplayfp6", "fluidsynth", "fluid-soundfont-gm"]
+        "depends": [
+          "ffmpeg",
+          "libopenmpt0t64 | libopenmpt0",
+          "libgme0",
+          "libxmp4",
+          "libsidplayfp6",
+          "fluidsynth",
+          "fluid-soundfont-gm"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "/usr/bin/ffmpeg",
+          "libopenmpt",
+          "game-music-emu",
+          "libxmp",
+          "libsidplayfp",
+          "fluidsynth",
+          "fluid-soundfont-gm"
+        ]
       }
     }
   }

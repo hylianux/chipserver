@@ -1,0 +1,43 @@
+# Maintainer: hylianux <3580340+hylianux@users.noreply.github.com>
+# chipserver desktop: a window onto a chipserver, or one running on this computer.
+# Build: makepkg -si   (CHIPSERVER_REPO=git+file:///path/to/checkout to build a local clone)
+pkgname=chipserver-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Tracker modules and chiptunes on your desktop: a chipserver window, or a server for local music"
+arch=('x86_64')
+url="https://github.com/hylianux/chipserver"
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'ffmpeg' 'libopenmpt' 'libgme' 'libxmp' 'libsidplayfp' 'fluidsynth'
+         'soundfont-fluid' 'zlib')
+makedepends=('git' 'cargo' 'nodejs' 'npm' 'uv' 'pkgconf')
+# !strip: the bundled server is a PyInstaller program, which stripping breaks
+options=('!strip' '!lto' '!debug')
+source=("chipserver::${CHIPSERVER_REPO:-git+$url.git}")
+sha256sums=('SKIP')
+
+build() {
+    cd chipserver/desktop
+    export UV_PYTHON_PREFERENCE=only-managed
+    export CARGO_TARGET_DIR="$srcdir/target"
+    npm ci --no-audit --no-fund
+    ./build-sidecar.sh
+    npx tauri build --no-bundle
+}
+
+package() {
+    cd chipserver/desktop
+    install -Dm755 "$srcdir/target/release/chipserver-desktop" "$pkgdir/usr/bin/chipserver-desktop"
+    # Tauri looks for resources in /usr/lib/<product name>/ when the program is in /usr/bin
+    install -dm755 "$pkgdir/usr/lib/chipserver"
+    cp -a src-tauri/resources/chipserver "$pkgdir/usr/lib/chipserver/"
+    install -Dm644 packaging/chipserver.desktop "$pkgdir/usr/share/applications/chipserver.desktop"
+    install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/chipserver-desktop.png"
+    install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/chipserver-desktop.png"
+    install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/chipserver-desktop.png"
+    cd ..
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    for d in sc68:COPYING ancient:LICENSE lhasa:COPYING.md hivelytracker:LICENSE; do
+        install -Dm644 "native/${d%%:*}/${d#*:}" "$pkgdir/usr/share/licenses/$pkgname/${d%%:*}/${d#*:}"
+    done
+}
