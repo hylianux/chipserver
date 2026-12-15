@@ -48,25 +48,16 @@ fn toml_str(p: &Path) -> String {
 }
 
 /// The local server's config: written once, then left alone so it can be edited by hand.
-fn ensure_config(data: &Path, bundled: Option<&Path>) -> std::io::Result<PathBuf> {
+fn ensure_config(data: &Path) -> std::io::Result<PathBuf> {
     let cfg = data.join("chipserver.toml");
     if !cfg.exists() {
-        let mut text = format!(
+        // no helper paths: the bundled server finds its helpers next to itself
+        let text = format!(
             "# chipserver run by the desktop app, for music on this computer.\n\
              # Listens on 127.0.0.1 only; with open = true anyone on this computer may use it.\n\
              data_dir = {}\n\n[server]\nopen = true\n",
             toml_str(&data.join("data"))
         );
-        if let Some(dir) = bundled {
-            let helper = |name: &str| dir.join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() });
-            text.push_str("\n[render]\n");
-            for name in ["sidpcm", "hvlpcm", "sc68pcm", "depack"] {
-                let p = helper(name);
-                if p.is_file() {
-                    text.push_str(&format!("{name} = {}\n", toml_str(&p)));
-                }
-            }
-        }
         fs::write(&cfg, text)?;
     }
     Ok(cfg)
@@ -96,8 +87,8 @@ fn start(app: &AppHandle) -> Result<String, String> {
 
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data).map_err(|e| format!("can't make {}: {e}", data.display()))?;
-    let (exe, bundled) = server_binary(app);
-    let cfg = ensure_config(&data, bundled.as_deref()).map_err(|e| e.to_string())?;
+    let (exe, _) = server_binary(app);
+    let cfg = ensure_config(&data).map_err(|e| e.to_string())?;
     // the same port as last time when it's free: the web player keeps its settings per address
     let port_file = data.join("port");
     let port = fs::read_to_string(&port_file).ok().and_then(|s| s.trim().parse::<u16>().ok())
@@ -110,6 +101,7 @@ fn start(app: &AppHandle) -> Result<String, String> {
         .arg("-c")
         .arg(&cfg)
         .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+        .env("CHIPSERVER_EXIT_WITH_PARENT", "1")      // and stop if the app dies without stopping us
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log)
@@ -170,6 +162,16 @@ fn stop_local_server(app: AppHandle) {
     stop(&app);
 }
 
+fn open_url(app: &AppHandle, url: &str) {
+    match (Url::parse(url), app.get_webview_window("main")) {
+        (Ok(u), Some(win)) => {
+            let _ = win.navigate(u);
+        }
+        (Err(e), _) => eprintln!("not an address: {url}: {e}"),
+        _ => {}
+    }
+}
+
 fn go_to_launcher(app: &AppHandle) {
     let url = app.state::<Launcher>().0.lock().ok().and_then(|g| g.clone());
     if let (Some(mut url), Some(win)) = (url, app.get_webview_window("main")) {
@@ -202,6 +204,19 @@ pub fn run() {
             ])?;
             let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
             app.set_menu(Menu::with_items(app, &[&server, &edit, &view])?)?;
+            // chipserver-desktop --local | --server <address>: skip the launcher
+            let args: Vec<String> = std::env::args().collect();
+            let handle = app.handle().clone();
+            if args.iter().any(|a| a == "--local") {
+                std::thread::spawn(move || match start(&handle) {
+                    Ok(url) => open_url(&handle, &url),
+                    Err(e) => eprintln!("local server: {e}"),
+                });
+            } else if let Some(i) = args.iter().position(|a| a == "--server") {
+                if let Some(url) = args.get(i + 1) {
+                    open_url(&handle, url);
+                }
+            }
             app.on_menu_event(|app, event| match event.id().as_ref() {
                 "switch" => go_to_launcher(app),
                 "reload" => {

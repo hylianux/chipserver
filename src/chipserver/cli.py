@@ -51,8 +51,27 @@ def cmd_sampler(cfg, args):
     print(sampler.build(cfg, owner=args.owner, walk=not args.no_walk))
 
 
+def _exit_with_parent() -> None:
+    """Run by the desktop app (CHIPSERVER_EXIT_WITH_PARENT=1): stop when the app is gone, even if
+    it crashed or was killed and couldn't stop us itself."""
+    import os
+    import threading
+    import time
+    parent = os.getppid()
+
+    def watch():
+        while True:
+            time.sleep(1)
+            if os.getppid() != parent:
+                os._exit(0)
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
+
+
 def cmd_serve(cfg, args):
     import logging
+    import os
+    if os.environ.get("CHIPSERVER_EXIT_WITH_PARENT") == "1":
+        _exit_with_parent()
 
     import uvicorn
 

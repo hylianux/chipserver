@@ -23,6 +23,13 @@ npm run build        # bundles the server, then builds the .deb and AppImage und
 npm run dev          # the app from source, with the launcher; set CHIPSERVER_BIN to use another server binary
 ```
 
+`chipserver-desktop --local` opens the music on this computer straight away, and
+`chipserver-desktop --server https://music.example.com/` opens that server, skipping the launcher.
+
+To test without a window on your screen, run it on a virtual display:
+`Xvfb :77 & DISPLAY=:77 GDK_BACKEND=x11 chipserver-desktop --local`, then use `xdotool` and
+`import -window root shot.png` (ImageMagick) with `DISPLAY=:77` to drive it and take screenshots.
+
 The bundled server uses the system's ffmpeg, libopenmpt, libgme, libxmp, libsidplayfp and
 fluidsynth (the .deb depends on them). Windows and macOS builds need those libraries bundled too;
 not done yet.
