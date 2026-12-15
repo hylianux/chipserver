@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-start-local-server"
+description = "Start the chipserver bundled with the app, on 127.0.0.1"
+commands.allow = ["start_local_server"]
+
+[[permission]]
+identifier = "allow-local-server-status"
+description = "Ask whether the bundled chipserver is running"
+commands.allow = ["local_server_status"]
+
+[[permission]]
+identifier = "allow-stop-local-server"
+description = "Stop the bundled chipserver"
+commands.allow = ["stop_local_server"]

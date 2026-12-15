@@ -1,0 +1,15 @@
+{
+  "name": "chipserver-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "tauri": "tauri",
+    "sidecar": "./build-sidecar.sh",
+    "dev": "tauri dev",
+    "build": "./build-sidecar.sh && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chipserver</title>
+<link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+<main class="launcher">
+  <h1>chipserver</h1>
+  <p class="sub">Pick a server. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> (Server → Switch server…) brings you back here.</p>
+
+  <section>
+    <h2>Servers</h2>
+    <ul id="servers" class="servers"></ul>
+    <form id="add" class="add">
+      <input id="add-url" type="text" placeholder="Address, e.g. music.example.com or 192.168.1.20:4533" required
+        aria-label="Server address" autocomplete="off" spellcheck="false">
+      <input id="add-name" type="text" placeholder="Name (optional)" aria-label="Name" autocomplete="off">
+      <button type="submit">Add server</button>
+    </form>
+    <p id="add-msg" class="msg" role="status"></p>
+  </section>
+
+  <section>
+    <h2>This computer</h2>
+    <p class="sub">Runs chipserver inside the app, for music folders on this computer. Add folders under
+      Admin → Music folders once it's open.</p>
+    <div class="row">
+      <button id="local" type="button" class="primary">Open music on this computer</button>
+      <button id="local-stop" type="button" hidden>Stop it</button>
+    </div>
+    <p id="local-msg" class="msg" role="status"></p>
+    <pre id="local-log" class="log" hidden></pre>
+  </section>
+
+  <label class="check"><input id="auto" type="checkbox"> Open the last server when the app starts</label>
+</main>
+<script src="launcher.js"></script>
+</body>
+</html>

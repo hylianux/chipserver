@@ -1,0 +1,23 @@
+#!/bin/sh
+# Builds the server the desktop app runs for local music: a PyInstaller bundle of chipserver plus
+# its native helpers, in src-tauri/resources/chipserver/. Needs uv and the helpers' build deps
+# (see deploy/README.md). The runtime libraries (ffmpeg, libopenmpt, libgme, libxmp, libsidplayfp,
+# fluidsynth) come from the system, as listed in the .deb's dependencies.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(dirname "$here")
+out="$here/src-tauri/resources/chipserver"
+work="$here/build/sidecar"
+
+make -C "$root/native" -j"$(nproc)" sidpcm hvlpcm sc68pcm depack
+rm -rf "$out" "$work"
+mkdir -p "$work"
+cd "$root"
+uv run --with pyinstaller pyinstaller --noconfirm --clean --onedir --name chipserver \
+  --distpath "$work/dist" --workpath "$work/build" --specpath "$work" \
+  --collect-data chipserver --collect-submodules chipserver --collect-submodules uvicorn \
+  "$here/sidecar/entry.py"
+mkdir -p "$(dirname "$out")"
+mv "$work/dist/chipserver" "$out"
+for h in sidpcm hvlpcm sc68pcm depack; do cp "$root/native/$h" "$out/"; done
+echo "bundled server: $out"

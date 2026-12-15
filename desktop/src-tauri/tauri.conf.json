@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "chipserver",
+  "version": "0.1.0",
+  "identifier": "io.github.hylianux.chipserver",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "chipserver",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 640,
+        "minHeight": 480
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http: https:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "Audio",
+    "shortDescription": "Tracker modules and chiptunes, on your desktop",
+    "licenseFile": "../../LICENSE",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
+    "resources": {
+      "resources/chipserver/": "chipserver/"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["ffmpeg", "libopenmpt0t64 | libopenmpt0", "libgme0", "libxmp4", "libsidplayfp6", "fluidsynth", "fluid-soundfont-gm"]
+      }
+    }
+  }
+}
