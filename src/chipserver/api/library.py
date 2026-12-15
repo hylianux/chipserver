@@ -150,9 +150,8 @@ def routes(api: Api, sessions) -> list:
             return None, JSONResponse({"error": "Not signed in"}, status_code=401)
         return user, None
 
-    def is_admin(user: str) -> bool:
-        u = api.users.get(user)
-        return api.cfg.open or bool(u and u.admin)
+    def is_admin(user) -> bool:
+        return user.account.admin
 
     def admin_of(request: Request):
         user, err = user_of(request)

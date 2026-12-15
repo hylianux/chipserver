@@ -85,7 +85,16 @@ function showLogin() {
   $("#app").hidden = true;
   $("#login").hidden = false;
   player.stop();
+  const sso = me?.sso_provider, local = me?.local_login !== false;
+  $("#sso-button").hidden = !sso;
+  if (sso) $("#sso-button").textContent = `Sign in with ${sso.name}`;
+  for (const el of $("#login-form").querySelectorAll("label, #login-submit")) el.hidden = !local;
+  $("#show-password").hidden = local;
 }
+$("#show-password").addEventListener("click", () => {
+  for (const el of $("#login-form").querySelectorAll("label, #login-submit")) el.hidden = false;
+  $("#show-password").hidden = true;
+});
 
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -139,13 +148,14 @@ function starButton(item, kind) {
 const DOWNLOADS = [["", "Original file"], ["opus", "Opus"], ["mp3", "MP3"], ["flac", "FLAC"], ["wav", "WAV"]];
 
 function downloadLinks(song) {
-  return DOWNLOADS.map(([fmt, label]) =>
+  return DOWNLOADS.filter(([fmt]) => (fmt ? me.dl_rendered : me.dl_original) !== false).map(([fmt, label]) =>
     h("a", { href: restUrl("download", { id: song.id, format: fmt || undefined }), download: "",
       title: fmt ? `Rendered to ${label}` : "The tracker file itself, as it is on disk" },
       fmt ? `Rendered ${label}` : `${label} (.${song.suffix})`));
 }
 
 function downloadMenu(song, { up = false, label = "⤓" } = {}) {
+  if (me.dl_original === false && me.dl_rendered === false) return null;
   const menu = h("details", { class: "dl" + (up ? " up" : "") },
     h("summary", { title: "Download: the original file, or rendered audio", "aria-label": "Download" }, label),
     h("div", { class: "dl-menu" }, downloadLinks(song)));
@@ -217,7 +227,7 @@ const pages = {
     if (!f.total) {
       view.append(h("div", { class: "empty-library" },
         h("p", {}, "There's no music here yet."),
-        me.admin ? h("p", {}, h("a", { class: "button", href: "#/library" }, "Add a music folder"))
+        me.admin ? h("p", {}, h("a", { class: "button", href: "#/admin" }, "Add a music folder"))
           : h("p", { class: "sub" }, "An admin can add music folders on the Library page.")));
       return view;
     }
@@ -436,14 +446,18 @@ const pages = {
           h("button", { type: "button", onclick: () => player.next() }, "Next ⏭"),
           h("button", { type: "button", onclick: () => toggleQueue() }, "Queue"),
           starButton(s, "song")),
-        h("div", { class: "now-downloads" }, h("span", { class: "sub" }, "Download: "), downloadLinks(s)),
+        downloadLinks(s).length ? h("div", { class: "now-downloads" }, h("span", { class: "sub" }, "Download: "), downloadLinks(s)) : null,
         player.index + 1 < player.queue.length
           ? h("p", { class: "sub" }, `Next: ${player.queue[player.index + 1].title} – ${player.queue[player.index + 1].artist}`) : null));
   },
 
+  admin(tab = "library") {
+    return tab === "users" ? pages.users() : pages.library();
+  },
+
   async library() {
     if (!me.admin) return h("p", { class: "empty" }, "Only admins can change the library.");
-    const view = h("div", { class: "library" });
+    const view = h("div", { class: "library" }, adminTabs("library"));
     const status = h("div", { class: "scan-status", role: "status" });
     const list = h("div");
     let data;
@@ -496,7 +510,7 @@ const pages = {
       if (polling) return;
       polling = true;
       try {
-        while (location.hash === "#/library") {
+        while (location.hash === "#/library" || location.hash === "#/admin" || location.hash === "#/admin/library") {
           const st = await webJson("admin/scan");
           showScan(st);
           if (!st.running) { await refresh(); break; }
@@ -578,11 +592,113 @@ const pages = {
     kindSel.replaceChildren(...data.kinds.map((k) => h("option", { value: k.value }, k.label)));
     browse("");
     if (data.scan?.running) poll();
-    view.append(h("div", { class: "page-head" }, h("h1", {}, "Library"),
+    view.append(h("div", { class: "page-head" }, h("h2", {}, "Music folders"),
       h("button", { type: "button", onclick: () => startScan({}) }, "Scan all folders"),
       h("button", { type: "button", title: "Read every file again, changed or not (slow)", onclick: () => startScan({ full: true }) }, "Re-read everything")),
       h("p", { class: "sub" }, "A scan reads new and changed files, then sorts tunes into artists and albums. You can keep listening while it runs."),
       status, list, addForm);
+    return view;
+  },
+
+  async users() {
+    if (!me.admin) return h("p", { class: "empty" }, "Only admins can manage users.");
+    const view = h("div", { class: "library" }, adminTabs("users"));
+    const list = h("div");
+    const RIGHT_LABELS = { dl_original: "Download originals", dl_rendered: "Download renders",
+      public_playlists: "Public playlists", admin: "Admin" };
+    async function refresh() {
+      const d = await webJson("admin/users");
+      list.replaceChildren(h("table", { class: "sources" },
+        h("thead", {}, h("tr", {}, h("th", {}, "User"), ...d.rights.map((r) => h("th", {}, RIGHT_LABELS[r])), h("th", {}))),
+        h("tbody", {}, d.users.map((u) => h("tr", {},
+          h("td", {}, h("b", {}, u.name), h("br"), h("span", { class: "sub" },
+            u.origin === "config" ? "config file" : u.sso ? `via ${d.sso?.name || "SSO"}${u.email ? ` · ${u.email}` : ""}` : "password",
+            u.last_seen ? ` · last seen ${new Date(u.last_seen * 1000).toLocaleDateString()}` : "")),
+          ...d.rights.map((r) => h("td", {}, h("input", { type: "checkbox", checked: u[r], disabled: u.origin !== "web",
+            "aria-label": `${RIGHT_LABELS[r]} for ${u.name}`, onchange: async (e) => {
+              try { await webJson("admin/users/update", {}, { name: u.name, [r]: e.target.checked }); toast(`Updated ${u.name}`); }
+              catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
+            } }))),
+          h("td", { class: "acts" }, u.origin !== "web" ? h("span", { class: "sub" }, "edit in the config file") : [
+            !u.sso ? h("button", { type: "button", onclick: async () => {
+              const pw = prompt(`New password for ${u.name} (at least 8 characters):`);
+              if (!pw) return;
+              try { await webJson("admin/users/update", {}, { name: u.name, password: pw }); toast(`Password changed for ${u.name}`); } catch (e) { toast(e.message); }
+            } }, "Set password") : null,
+            u.name !== me.name ? h("button", { type: "button", class: "danger", onclick: async () => {
+              if (!confirm(`Delete ${u.name}? Their app passwords stop working; their playlists stay.`)) return;
+              try { await webJson("admin/users/delete", {}, { name: u.name }); refresh(); } catch (e) { toast(e.message); }
+            } }, "Delete") : null]))))));
+      ssoNote.replaceChildren(d.sso
+        ? `Single sign-on: ${d.sso.name}. ${d.sso.create_users ? "People who sign in there get an account here automatically" : "Only people who already have an account here can sign in"}${d.sso.admin_group ? `; members of “${d.sso.admin_group}” are admins` : ""}. They use app passwords for Subsonic apps.`
+        : "Single sign-on isn't set up. Add an [sso] section to the config file to let people sign in with authentik or another OpenID Connect provider.");
+    }
+    const ssoNote = h("p", { class: "sub" });
+    const name = h("input", { type: "text", required: true, autocomplete: "off" });
+    const pw = h("input", { type: "password", required: true, minlength: 8, autocomplete: "new-password" });
+    const boxes = Object.fromEntries(Object.keys(RIGHT_LABELS).map((r) => [r, h("input", { type: "checkbox", checked: r !== "admin" })]));
+    const form = h("form", { class: "add-folder", onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await webJson("admin/users/create", {}, { name: name.value, password: pw.value,
+          ...Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b.checked])) });
+        toast(`Added ${name.value}`); name.value = pw.value = ""; refresh();
+      } catch (err) { toast(err.message); }
+    } }, h("h2", {}, "Add a user"),
+      h("label", {}, "User name ", name), h("label", {}, "Password ", pw),
+      h("div", { class: "rights" }, Object.entries(boxes).map(([k, b]) => h("label", { class: "check" }, b, " ", RIGHT_LABELS[k]))),
+      h("button", { type: "submit" }, "Add user"));
+    await refresh();
+    view.append(h("h2", {}, "Users"), ssoNote, list, form);
+    return view;
+  },
+
+  async account() {
+    const a = await webJson("account");
+    const view = h("div", { class: "library" }, h("h1", {}, "Your account"));
+    const rights = [a.admin && "admin", a.dl_original && "download originals", a.dl_rendered && "download renders",
+      a.public_playlists && "make playlists public"].filter(Boolean);
+    view.append(h("p", {}, h("b", {}, a.name), a.email ? ` · ${a.email}` : "", " · ",
+      a.origin === "config" ? "set in the config file" : a.sso ? `signs in with ${me.sso_provider?.name || "SSO"}` : "password account"),
+      h("p", { class: "sub" }, rights.length ? `You can ${rights.join(", ")}.` : "You can listen; downloads are turned off for you."));
+    if (a.origin === "web" && a.has_password) {
+      const cur = h("input", { type: "password", autocomplete: "current-password", required: true });
+      const nw = h("input", { type: "password", autocomplete: "new-password", minlength: 8, required: true });
+      view.append(h("form", { class: "add-folder", onsubmit: async (e) => {
+        e.preventDefault();
+        try { await webJson("account/password", {}, { current: cur.value, password: nw.value }); cur.value = nw.value = ""; toast("Password changed"); }
+        catch (err) { toast(err.message); }
+      } }, h("h2", {}, "Change your password"), h("label", {}, "Current ", cur), h("label", {}, "New ", nw),
+        h("button", { type: "submit" }, "Change password")));
+    }
+    if (a.origin === "web") {
+      const list = h("ul", { class: "app-list" });
+      const shown = h("div");
+      const draw = (apps) => list.replaceChildren(...(apps.length ? apps.map((x) => h("li", {},
+        h("span", {}, h("b", {}, x.label), h("span", { class: "sub" }, ` · made ${new Date(x.created * 1000).toLocaleDateString()}`,
+          x.last_used ? ` · last used ${new Date(x.last_used * 1000).toLocaleString()}` : " · not used yet")),
+        h("button", { type: "button", class: "danger", onclick: async () => {
+          if (!confirm(`Revoke “${x.label}”? Apps using it are signed out.`)) return;
+          await webJson("account/app-passwords/revoke", {}, { id: x.id }); draw((await webJson("account")).app_passwords);
+        } }, "Revoke"))) : [h("li", { class: "sub" }, "None yet.")]));
+      draw(a.app_passwords);
+      const label = h("input", { type: "text", placeholder: "e.g. Feishin on the laptop", maxlength: 60 });
+      view.append(h("form", { class: "add-folder", onsubmit: async (e) => {
+        e.preventDefault();
+        try {
+          const r = await webJson("account/app-passwords/create", {}, { label: label.value });
+          label.value = "";
+          shown.replaceChildren(h("div", { class: "secret" },
+            h("p", {}, "Use these in the app. The password is shown only now."),
+            h("p", {}, "Server: ", h("code", {}, location.origin)), h("p", {}, "User name: ", h("code", {}, r.user)),
+            h("p", {}, "Password: ", h("code", { class: "big-code" }, r.secret))));
+          draw((await webJson("account")).app_passwords);
+        } catch (err) { toast(err.message); }
+      } }, h("h2", {}, "App passwords"),
+        h("p", { class: "sub" }, "For apps like Feishin, SOFA King or Tempus that sign in with a user name and password. "
+          + "An app password can browse, play and download (as far as you may), and count plays, but can't change playlists, stars or anything else. Revoke it any time."),
+        list, h("label", {}, "Name ", label), h("button", { type: "submit" }, "Make an app password"), shown));
+    }
     return view;
   },
 
@@ -598,6 +714,12 @@ const pages = {
     return view;
   },
 };
+
+function adminTabs(on) {
+  return h("div", {}, h("h1", {}, "Admin"), h("nav", { class: "letters" },
+    h("a", { href: "#/admin/library", class: on === "library" ? "on" : "" }, "Music folders"),
+    h("a", { href: "#/admin/users", class: on === "users" ? "on" : "" }, "Users")));
+}
 
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -852,7 +974,7 @@ function showNowPlaying(s) {
   title.href = "#/now";
   artist.textContent = `${s.artist} · ${s.suffix}`;
   artist.href = s.artistId ? `#/artist/${enc(s.artistId)}` : "#/";
-  $("#np-download").replaceChildren(downloadMenu(s, { up: true }));
+  $("#np-download").replaceChildren(downloadMenu(s, { up: true }) || "");
   $("#t-total").textContent = fmtTime(s.duration);
   $("#seek").max = s.duration;
   $("#seek").value = 0;
@@ -962,7 +1084,7 @@ async function start() {
   const r = await fetch("web/me", { credentials: "same-origin" });
   me = r.ok ? await r.json() : { user: null };
   if (!me.user) { showLogin(); return; }
-  $("#nav-library").hidden = !me.admin;
+  $("#nav-admin").hidden = !me.admin;
   $("#login").hidden = true;
   $("#app").hidden = false;
   route();

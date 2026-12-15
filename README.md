@@ -49,6 +49,17 @@ Bundled unmodified, each with its licence and a README naming the exact source a
 At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme, libxmp,
 libsidplayfp, FluidSynth with the FluidR3 GM soundfont, and ffmpeg.
 
+## Users, rights and sign-in
+
+- The config file's `[[user]]` blocks are the way in the first time. Admins add everyone else on
+  **Admin → Users**, with rights: download original files, download rendered audio, make public
+  playlists, and admin (folders, scans, users).
+- `[sso]` in the config lets people sign in through authentik or any OpenID Connect provider; an
+  account is made on first sign-in, and an `admin_group` can decide who's an admin.
+- Each user can make **app passwords** on their Account page for Subsonic apps (Feishin, SOFA King,
+  Tempus…), which can't do SSO. Apps signed in with one are read-only: browse, play, download as far
+  as the user may, count plays; no playlist, star or admin changes.
+
 ## Licence
 
 Copyright (C) 2026 hylianux

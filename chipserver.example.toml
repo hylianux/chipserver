@@ -11,10 +11,26 @@ stream_bitrate = 192     # kbit/s
 # Subsonic clients sign in with these. The password is stored in plain text because Subsonic's
 # token login (md5(password + salt)) needs it; use one you don't use anywhere else.
 # CHIPSERVER_USER / CHIPSERVER_PASSWORD in the environment add one more (handy for Docker).
+# These config-file users are how you get in the first time; add everyone else on the web
+# player's Admin → Users page (or let them sign in through SSO below).
 [[user]]
 name = "admin"
 password = "change-me"
 admin = true
+
+# Sign in through an OpenID Connect provider (authentik, Keycloak, …). In authentik: create an
+# OAuth2/OpenID provider (confidential client, redirect URI https://<this server>/web/sso/callback,
+# scopes openid, profile, email) and an application for it; its "OpenID Configuration Issuer" is
+# the issuer below. SSO users make app passwords for Subsonic apps on their Account page.
+# [sso]
+# name = "authentik"
+# issuer = "https://auth.example.com/application/o/chipserver/"
+# client_id = "…"
+# client_secret = "…"                       # or CHIPSERVER_SSO_SECRET in the environment
+# admin_group = "chipserver admins"         # members are admins here; leave out to manage admins here
+# create_users = true                       # an account is made on first sign-in
+# local_login = true                        # false: only config-file users may sign in with a password
+# public_url = "https://music.example.com"  # if the server can't tell its own address (proxy)
 
 [render]
 cache_max_mb = 5000               # rendered audio kept on disk; least recently played goes first

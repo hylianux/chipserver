@@ -38,6 +38,32 @@ class User:
 
 
 @dataclass
+class SSO:
+    """[sso] in the config: an OpenID Connect provider, e.g. authentik.
+
+        [sso]
+        name = "authentik"                       # the sign-in button says "Sign in with authentik"
+        issuer = "https://auth.example.com/application/o/chipserver/"
+        client_id = "…"
+        client_secret = "…"                      # or CHIPSERVER_SSO_SECRET in the environment
+        admin_group = "chipserver admins"        # members are admins here (optional)
+        create_users = true                      # make an account on first sign-in
+        local_login = true                       # false: only config-file users may use a password
+        # public_url = "https://music.example.com"   # if the server can't tell its own address
+    """
+    issuer: str
+    client_id: str
+    client_secret: str = ""
+    name: str = "SSO"
+    admin_group: str | None = None
+    groups_claim: str = "groups"
+    create_users: bool = True
+    local_login: bool = True
+    public_url: str | None = None
+    scopes: str = "openid profile email"
+
+
+@dataclass
 class Config:
     data_dir: Path
     sources: list[Source] = field(default_factory=list)
@@ -58,6 +84,7 @@ class Config:
     hvlpcm: str | None = None          # AHX/HVL: path to the hvlpcm helper (same default)
     sc68pcm: str | None = None         # SC68: path to the sc68pcm helper (same default)
     depack: str | None = None          # packed/LHA modules: path to the depack helper (same default)
+    sso: "SSO | None" = None           # [sso]: sign in through an OpenID Connect provider (authentik, …)
 
     @property
     def db_path(self) -> Path:
@@ -89,6 +116,14 @@ def load(path: str | os.PathLike | None = None) -> Config:
     cfg.hvlpcm = rnd.get("hvlpcm")
     cfg.sc68pcm = rnd.get("sc68pcm")
     cfg.depack = rnd.get("depack")
+    s = raw.get("sso")
+    if s and s.get("issuer") and s.get("client_id"):
+        cfg.sso = SSO(issuer=s["issuer"].rstrip("/") + "/", client_id=s["client_id"],
+                      client_secret=os.environ.get("CHIPSERVER_SSO_SECRET") or s.get("client_secret", ""),
+                      name=s.get("name", "SSO"), admin_group=s.get("admin_group"),
+                      groups_claim=s.get("groups_claim", "groups"), create_users=bool(s.get("create_users", True)),
+                      local_login=bool(s.get("local_login", True)), public_url=(s.get("public_url") or "").rstrip("/") or None,
+                      scopes=s.get("scopes", "openid profile email"))
     for u in raw.get("user", []):
         cfg.users.append(User(name=u["name"], password=str(u["password"]), admin=bool(u.get("admin", False))))
     if os.environ.get("CHIPSERVER_USER") and os.environ.get("CHIPSERVER_PASSWORD"):

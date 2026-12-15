@@ -256,3 +256,19 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 .kind-help { margin: 0; font-size: .9em; }
 .add-folder label.check { display: flex; gap: 8px; }
 .scan-status .page-head p { margin: 0; }
+
+/* ---- accounts ---- */
+.sso-button { display: block; text-align: center; padding: 10px; border-radius: 6px; border: 1px solid var(--accent);
+  color: var(--accent); font-weight: 600; }
+.sso-button:hover { background: var(--panel-2); }
+.login-box [hidden] { display: none !important; }
+.rights { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.rights label.check { display: flex; gap: 6px; grid-template-columns: none; }
+.app-list { list-style: none; padding: 0; margin: 0; }
+.app-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0;
+  border-bottom: 1px solid var(--line); }
+.secret { padding: 12px; border: 1px solid var(--accent); border-radius: 6px; }
+.secret p { margin: 4px 0; }
+.big-code { font-size: 1.3em; letter-spacing: .04em; user-select: all; }
+#nav-account { text-decoration: none; }
+.library .add-folder { margin-bottom: 22px; }

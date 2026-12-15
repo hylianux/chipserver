@@ -10,13 +10,13 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from ..config import Config
-from . import library, web
+from . import accounts, library, web
 from .subsonic import Api, make_endpoint
 
 
 def create_app(cfg: Config) -> Starlette:
     api = Api(cfg)
-    sessions = web.Sessions(cfg)
+    sessions = web.Sessions(cfg, api.users)
     endpoint = make_endpoint(api, sessions)
     login, logout, me, play = web.routes(sessions, api)
 
@@ -31,6 +31,7 @@ def create_app(cfg: Config) -> Starlette:
             Route("/web/me", me),
             Route("/web/play/{id}", play),
             *library.routes(api, sessions),
+            *accounts.routes(api, sessions),
             Mount("/static", StaticFiles(directory=web.STATIC), name="static"),
             Route("/", home),
         ],

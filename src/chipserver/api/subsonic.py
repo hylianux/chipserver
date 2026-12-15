@@ -28,6 +28,7 @@ from starlette.responses import FileResponse, Response
 from .. import classify, companions, db, scanner, unwrap
 from ..config import Config
 from . import streaming
+from .. import users as users_mod
 from .responses import (GENERIC, MISSING_PARAM, NOT_AUTHORIZED, NOT_FOUND, AUTH_NOT_SUPPORTED,
                         WRONG_CREDENTIALS, ApiError, error, ok)
 
@@ -80,9 +81,9 @@ class Api:
         self.renders = streaming.RenderCache(cfg.data_dir / "cache", cfg.cache_max_mb * 1024 * 1024, cfg.max_renders)
         log.info("renderers: %s", self.renderers.summary())
         db.connect(cfg.db_path).close()   # create / migrate the schema once
-        self.users = {u.name: u for u in cfg.users}
-        if not cfg.users and not cfg.open:
-            log.warning("no [[user]] in the config and open = false: nobody can sign in")
+        self.users = users_mod.Users(cfg)
+        if not cfg.open and not self.users.all():
+            log.warning("no [[user]] in the config, no users in the catalog and open = false: nobody can sign in")
 
     # ---- plumbing -----------------------------------------------------------------------
 
@@ -107,18 +108,20 @@ class Api:
             self.con.execute(sql, params)
             self.con.commit()
 
-    def auth(self, p: dict) -> str:
+    def auth(self, p: dict) -> "users_mod.Who":
+        """Subsonic sign-in: the account password, or one of the user's app passwords (which makes
+        the request read-only)."""
         user = p.get("u")
         if p.get("apiKey"):
             raise ApiError(AUTH_NOT_SUPPORTED, "API keys are not supported; use a user name and password")
         if not user:
             raise ApiError(MISSING_PARAM, "Required parameter is missing: u")
         if self.cfg.open:
-            return user
-        u = self.users.get(user)
+            return users_mod.Who(self.users.get(user) or self.users.open_account(user))
         if p.get("t") and p.get("s"):
-            if u and hmac.compare_digest(hashlib.md5((u.password + p["s"]).encode()).hexdigest(), p["t"].lower()):
-                return user
+            who = self.users.check_token(user, p["s"], p["t"])
+            if who:
+                return who
         elif p.get("p"):
             pw = p["p"]
             if pw.startswith("enc:"):
@@ -126,8 +129,9 @@ class Api:
                     pw = bytes.fromhex(pw[4:]).decode()
                 except ValueError:
                     pw = ""
-            if u and hmac.compare_digest(u.password.encode(), pw.encode()):
-                return user
+            who = self.users.check_password(user, pw)
+            if who:
+                return who
         else:
             raise ApiError(MISSING_PARAM, "Required parameter is missing: t and s, or p")
         raise ApiError(WRONG_CREDENTIALS, "Wrong username or password")
@@ -291,21 +295,35 @@ class Api:
                                            {"name": "transcodeOffset", "versions": [1]},
                                            {"name": "songLyrics", "versions": [1]}]}
 
+    @staticmethod
+    def _admin(user) -> bool:
+        return bool(getattr(user, "account", None) and user.account.admin and not user.app)
+
+    def _writes(self, user, what="change this"):
+        """App passwords are read-only."""
+        if getattr(user, "app", False):
+            raise ApiError(NOT_AUTHORIZED, f"Signed in with an app password, which can't {what}")
+
     def getUser(self, user, p):
         name = p.get("username") or user
-        u = self.users.get(name)
-        if name != user and not (self.users.get(user) and self.users[user].admin):
+        if name != user and not self._admin(user):
             raise ApiError(NOT_AUTHORIZED, "Not allowed to see other users")
-        return {"user": self._user(name, u.admin if u else self.cfg.open)}
+        a = user.account if name == user else self.users.get(name)
+        if not a:
+            raise ApiError(NOT_FOUND, "User not found")
+        return {"user": self._user(a, app=getattr(user, "app", False) and name == user)}
 
     def getUsers(self, user, p):
-        return {"users": {"user": [self._user(n, u.admin) for n, u in self.users.items()]}}
+        if not self._admin(user):
+            raise ApiError(NOT_AUTHORIZED, "Only admins can list users")
+        return {"users": {"user": [self._user(a) for a in self.users.all()]}}
 
-    def _user(self, name, admin):
-        return {"username": name, "email": "", "scrobblingEnabled": True, "adminRole": bool(admin),
-                "settingsRole": False, "downloadRole": True, "uploadRole": False, "playlistRole": False,
-                "coverArtRole": False, "commentRole": False, "podcastRole": False, "streamRole": True,
-                "jukeboxRole": False, "shareRole": False, "videoConversionRole": False,
+    def _user(self, a, app=False):
+        return {"username": a.name, "email": a.email or "", "scrobblingEnabled": True,
+                "adminRole": a.admin and not app, "settingsRole": not app,
+                "downloadRole": a.dl_original or a.dl_rendered, "uploadRole": False,
+                "playlistRole": not app, "coverArtRole": False, "commentRole": False, "podcastRole": False,
+                "streamRole": True, "jukeboxRole": False, "shareRole": False, "videoConversionRole": False,
                 "folder": list(range(1, len(self.folders) + 1))}
 
     def getMusicFolders(self, user, p):
@@ -484,17 +502,20 @@ class Api:
             yield i, "artist"
 
     def star(self, user, p):
+        self._writes(user, "star things")
         now = int(time.time())
         for item, kind in self._star_targets(p):
             self.write("INSERT OR IGNORE INTO stars (user, item, kind, starred_at) VALUES (?,?,?,?)", user, item, kind, now)
         return {}
 
     def unstar(self, user, p):
+        self._writes(user, "unstar things")
         for item, _ in self._star_targets(p):
             self.write("DELETE FROM stars WHERE user=? AND item=?", user, item)
         return {}
 
     def setRating(self, user, p):
+        self._writes(user, "rate things")
         return {}
 
     def scrobble(self, user, p):
@@ -605,8 +626,7 @@ class Api:
         return {"scanStatus": {"scanning": bool(self.scan_thread and self.scan_thread.is_alive()), "count": n}}
 
     def startScan(self, user, p):
-        u = self.users.get(user)
-        if not (self.cfg.open or (u and u.admin)):
+        if not self._admin(user):
             raise ApiError(NOT_AUTHORIZED, "Only admins can start a scan")
         if not (self.scan_thread and self.scan_thread.is_alive()):
             def run():
@@ -656,6 +676,7 @@ class Api:
             self.con.commit()
 
     def createPlaylist(self, user, p):
+        self._writes(user, "change playlists")
         songs = p.getall("songId")
         if p.get("playlistId"):       # replaces an existing playlist's songs (and optionally its name)
             r = self._playlist_row(user, p["playlistId"], write=True)
@@ -668,12 +689,15 @@ class Api:
         return self.getPlaylist(user, Params([("id", pid)]))
 
     def updatePlaylist(self, user, p):
+        self._writes(user, "change playlists")
         r = self._playlist_row(user, self._need(p, "playlistId"), write=True)
         if p.get("name") is not None:
             self.write("UPDATE playlists SET name=? WHERE id=?", p["name"], r["id"])
         if p.get("comment") is not None:
             self.write("UPDATE playlists SET comment=? WHERE id=?", p["comment"], r["id"])
         if p.get("public") is not None:
+            if str(p["public"]).lower() == "true" and not user.account.public_playlists:
+                raise ApiError(NOT_AUTHORIZED, "You're not allowed to make playlists public")
             self.write("UPDATE playlists SET public=? WHERE id=?", int(str(p["public"]).lower() == "true"), r["id"])
         tracks = [x["track"] for x in self.q("SELECT track FROM playlist_tracks WHERE playlist=? ORDER BY pos", r["id"])]
         remove = {int(i) for i in p.getall("songIndexToRemove") if i.isdigit()}
@@ -682,6 +706,7 @@ class Api:
         return {}
 
     def deletePlaylist(self, user, p):
+        self._writes(user, "change playlists")
         r = self._playlist_row(user, self._need(p, "id"), write=True)
         with self.write_lock:
             self.con.execute("DELETE FROM playlist_tracks WHERE playlist=?", (r["id"],))
@@ -695,6 +720,7 @@ class Api:
     getPlayQueueByIndex = getPlayQueue
 
     def savePlayQueue(self, user, p):
+        self._writes(user, "save the play queue")
         return {}
 
     savePlayQueueByIndex = savePlayQueue
@@ -849,6 +875,10 @@ async def binary(api: Api, method: str, user: str, p: Params, request: Request) 
     sid = api._need(p, "id")
     requested = (p.get("format") or "").lower()
     raw = method == "download" and requested in ("", "raw")
+    if method == "download":
+        right, what = ("dl_original", "the original files") if raw else ("dl_rendered", "rendered audio")
+        if not user.account.__getattribute__(right):
+            raise ApiError(NOT_AUTHORIZED, f"You're not allowed to download {what}")
     track, path, render = await run_in_threadpool(api.file_paths, sid, raw)   # raw: the file as it is on disk
     if raw:
         return FileResponse(path, filename=os.path.basename(path), media_type="application/octet-stream")

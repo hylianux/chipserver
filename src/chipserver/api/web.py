@@ -27,9 +27,9 @@ STATIC = Path(__file__).resolve().parent.parent / "web"
 
 
 class Sessions:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, users):
         self.cfg = cfg
-        self.users = {u.name: u for u in cfg.users}
+        self.users = users          # users.Users
         path = cfg.data_dir / "web-secret"
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,18 +39,25 @@ class Sessions:
         self.secret = path.read_text().strip().encode()
 
     def _sig(self, user: str, expires: int) -> str:
-        # the password is part of the signature, so changing it ends every session
-        pw = self.users[user].password if user in self.users else ""
-        msg = f"{user}\n{expires}\n{pw}".encode()
+        # the account's session key (its password, for config users) is part of the signature, so
+        # changing the password or deleting the account ends every session
+        a = self.users.get(user)
+        msg = f"{user}\n{expires}\n{a.session_key if a else ''}".encode()
         return hmac.new(self.secret, msg, hashlib.sha256).hexdigest()
 
     def make(self, user: str) -> str:
         expires = int(time.time()) + LIFETIME
         return f"{urllib.parse.quote(user)}:{expires}:{self._sig(user, expires)}"
 
-    def user(self, request: Request) -> str | None:
+    def user(self, request: Request):
+        """The signed-in user (a users.Who), or None."""
+        from ..users import Who
         name = self._cookie_user(request)
-        return name or ("guest" if self.cfg.open else None)
+        if name:
+            a = self.users.get(name)
+            if a:
+                return Who(a)
+        return Who(self.users.open_account()) if self.cfg.open else None
 
     def _cookie_user(self, request: Request) -> str | None:
         value = request.cookies.get(COOKIE)
@@ -61,13 +68,13 @@ class Sessions:
             name, expires = urllib.parse.unquote(name), int(expires)
         except ValueError:
             return None
-        if expires < time.time() or (name not in self.users and not self.cfg.open):
+        if expires < time.time() or not self.users.get(name):
             return None
         return name if hmac.compare_digest(sig, self._sig(name, expires)) else None
 
     def check_password(self, name: str, password: str) -> bool:
-        u = self.users.get(name)
-        return bool(u) and hmac.compare_digest(u.password.encode(), password.encode())
+        # the account password only: app passwords are for apps, not the web player
+        return self.users.check_password(name, password, apps=False) is not None
 
 
 def routes(sessions: Sessions, api=None):
@@ -78,6 +85,9 @@ def routes(sessions: Sessions, api=None):
         if not sessions.check_password(name, password):
             await asyncio.sleep(1)       # slows down guessing
             return JSONResponse({"error": "Wrong user name or password"}, status_code=401)
+        sso = sessions.cfg.sso
+        if sso and not sso.local_login and sessions.users.get(name).origin == "web":
+            return JSONResponse({"error": f"Sign in with {sso.name}"}, status_code=403)
         r = JSONResponse({"user": name})
         r.set_cookie(COOKIE, sessions.make(name), max_age=LIFETIME, httponly=True, samesite="strict",
                      secure=request.url.scheme == "https", path="/")
@@ -90,16 +100,17 @@ def routes(sessions: Sessions, api=None):
 
     async def me(request: Request) -> Response:
         user = sessions.user(request)
+        sso = sessions.cfg.sso
+        login = {"sso_provider": {"name": sso.name} if sso else None, "local_login": not sso or sso.local_login}
         if not user:
-            return JSONResponse({"user": None, "open": sessions.cfg.open})
-        u = sessions.users.get(user)
-        return JSONResponse({"user": user, "open": sessions.cfg.open,
-                             "admin": sessions.cfg.open or bool(u and u.admin)})
+            return JSONResponse({"user": None, "open": sessions.cfg.open, **login})
+        return JSONResponse({"user": str(user), "open": sessions.cfg.open, **login, **user.account.public()})
 
     async def play(request: Request) -> Response:
         """How the page should play a track: in the browser with libopenmpt (modules), or
         through /rest/stream (everything else, and recordings preferred over a module)."""
-        if not sessions.user(request):
+        user = sessions.user(request)
+        if not user:
             return JSONResponse({"error": "Not signed in"}, status_code=401)
         from starlette.concurrency import run_in_threadpool
         from . import streaming
@@ -109,7 +120,8 @@ def routes(sessions: Sessions, api=None):
             plan = api.renderers.plan(track, path, render)
         except (ApiError, streaming.NotPlayable) as e:
             return JSONResponse({"engine": "server", "error": str(e)})
-        if plan.tag == "openmpt" and path.startswith(api.paths[track["source"]]):   # not an unwrapped copy
+        # in the browser means fetching the original file, so it needs that right
+        if plan.tag == "openmpt" and path.startswith(api.paths[track["source"]]) and user.account.dl_original:
             return JSONResponse({"engine": "openmpt", "subsong": track["subsong"] or 0,
                                  "size": os.path.getsize(path)})
         return JSONResponse({"engine": "server"})

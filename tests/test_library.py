@@ -126,3 +126,29 @@ def test_embedded_cover_art(setup):
     assert r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
     album = client.get("/rest/getAlbum", params={"id": songs["with-art"]["albumId"], "f": "json"}).json()
     assert album["subsonic-response"]["album"]["coverArt"] == songs["with-art"]["id"]
+
+
+def test_stop_a_scan_and_add_without_scanning(setup, monkeypatch):
+    client, tmp, _ = setup
+    import threading
+
+    from chipserver import scanner
+    gate = threading.Event()
+    real = scanner.probe_file
+
+    def slow(*a, **kw):
+        gate.wait(5)
+        return real(*a, **kw)
+    monkeypatch.setattr(scanner, "probe_file", slow)
+    login(client, "admin", "pw")
+    other = tmp / "other"
+    other.mkdir()
+    assert client.post("/web/admin/sources/add", json={"path": str(other), "label": "Later", "scan": False}).json()["queued"] == []
+    assert client.get("/web/admin/scan").json()["running"] is False
+    client.post("/web/admin/sources/add", json={"path": str(tmp / "music"), "label": "Now"})
+    client.post("/web/admin/scan", json={"source": "later"})          # queued behind "now"
+    st = client.post("/web/admin/scan", json={"stop": True}).json()
+    assert st["stopping"] is True and st["queued"] == []
+    gate.set()
+    st = wait_scan(client)
+    assert st["phase"] == "stopped" and "later" not in st["results"]

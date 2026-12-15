@@ -13,7 +13,9 @@
     <label>User name <input name="username" autocomplete="username" required autofocus></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <p class="login-error" id="login-error" role="alert"></p>
-    <button type="submit">Sign in</button>
+    <button type="submit" id="login-submit">Sign in</button>
+    <a id="sso-button" class="sso-button" href="web/sso/login" hidden>Sign in with SSO</a>
+    <button id="show-password" class="link-button" type="button" hidden>Sign in with a password instead</button>
   </form>
 </div>
 
@@ -30,13 +32,14 @@
       <a href="#/starred">Starred</a>
       <a href="#/playlists">Playlists</a>
       <a href="#/now">Playing</a>
-      <a href="#/library" id="nav-library" hidden>Library</a>
+      <a href="#/admin" id="nav-admin" hidden>Admin</a>
     </nav>
     <form id="search-form" class="search" role="search">
       <input id="search" type="search" placeholder="Search titles, artists, groups…" aria-label="Search">
     </form>
     <button id="big-toggle" class="link-button" type="button" aria-pressed="false"
       title="Big-screen mode for a TV: game controller, remote or arrow keys">Big screen</button>
+    <a href="#/account" id="nav-account" class="link-button big-hide">Account</a>
     <button id="logout" class="link-button big-hide" type="button">Sign out</button>
   </header>
 

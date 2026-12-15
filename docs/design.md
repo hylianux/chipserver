@@ -283,3 +283,29 @@ when the companion sits next to the module as `<module>.nt` and the module is lo
   synthetic albums (keygen groups, artist or folder buckets) are kept for Subsonic clients but the
   web player's home page lists tunes instead.
 
+## Users and rights
+
+- `users.py`: config-file users (always valid, edited only in the file) plus web users in the
+  catalog's `users` table with four rights (dl_original, dl_rendered, public_playlists, admin) and
+  a `session_key` that's part of every session signature (a new password signs other browsers out).
+  The last admin can't be demoted or deleted.
+- Every request carries a `Who` (a `str` subclass: the user name, plus the account and whether an
+  app password was used), so existing code that treats the user as a name keeps working.
+- Enforced: `download` (original vs rendered), `/web/play` (playing a module in the browser fetches
+  the original, so without that right it streams from the server), public playlists, admin-only
+  endpoints. App passwords: `star`, `unstar`, `setRating`, `savePlayQueue` and playlist changes are
+  refused (code 50); `scrobble` is allowed so plays count. App passwords don't open the web player.
+- Passwords and app passwords are stored as given, because Subsonic's token login needs them.
+- SSO (`api/accounts.py`): OpenID Connect code flow with PKCE, state and nonce; the ID token comes
+  from the token endpoint over TLS and its issuer, audience, expiry and nonce are checked (no
+  signature check, as Core 1.0 §3.1.3.7 allows for tokens received that way). Groups come from the
+  ID token or userinfo. The session cookie stays SameSite=Strict, so the callback answers with a
+  page that moves on to `/` (a cross-site redirect wouldn't carry the cookie).
+- No standard library JWT/OIDC dependency is needed; everything is urllib + json.
+
+## Cover art
+
+Only pictures embedded in audio files (ID3 APIC, FLAC/Vorbis pictures, MP4 covr: anything ffprobe
+reports as an attached picture). Modules and chiptune formats have none, so their songs and albums
+carry no `coverArt` and clients show their own placeholder.
+
