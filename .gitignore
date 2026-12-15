@@ -4,7 +4,8 @@ __pycache__/
 /data/
 *.db
 *.db-*
-/chipserver.toml
+/chipserver*.toml
+!/chipserver.example.toml
 deploy/docker/.env
 /native/sidpcm
 /native/hvlpcm
