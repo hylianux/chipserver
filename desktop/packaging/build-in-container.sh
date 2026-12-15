@@ -6,6 +6,9 @@ mkdir -p /work && tar -xf /in/src.tar -C /work
 cd /work/desktop
 export UV_PYTHON_PREFERENCE=only-managed        # a Python with its shared library, for PyInstaller
 npm ci --no-audit --no-fund
+if [ "$1" = appimage ]; then
+    export BUNDLE_SIDPLAYFP=1 APPIMAGE_EXTRACT_AND_RUN=1   # no FUSE in a container
+fi
 ./build-sidecar.sh
 npx tauri build --bundles "$1"
-cp src-tauri/target/release/bundle/"$1"/*."$1" /out/
+find src-tauri/target/release/bundle/"$1" -maxdepth 1 -type f -exec cp {} /out/ \;

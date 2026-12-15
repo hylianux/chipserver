@@ -20,4 +20,12 @@ uv run --with pyinstaller pyinstaller --noconfirm --clean --onedir --name chipse
 mkdir -p "$(dirname "$out")"
 mv "$work/dist/chipserver" "$out"
 for h in sidpcm hvlpcm sc68pcm depack; do cp "$root/native/$h" "$out/"; done
+# BUNDLE_SIDPLAYFP=1 (the AppImage): ship libsidplayfp with sidpcm, since its soname differs
+# between distros (the other libraries the server uses keep the same name everywhere)
+if [ "${BUNDLE_SIDPLAYFP:-0}" = 1 ]; then
+    mkdir -p "$out/lib"
+    ldd "$out/sidpcm" | awk '/libsidplayfp|libresidfp|libexsid/ {print $3}' | xargs -r cp -L -t "$out/lib/"
+    patchelf --set-rpath '$ORIGIN/lib' "$out/sidpcm"
+    echo "bundled with sidpcm: $(ls "$out/lib" | tr '\n' ' ')"
+fi
 echo "bundled server: $out"

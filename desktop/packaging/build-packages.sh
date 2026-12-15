@@ -4,8 +4,9 @@
 #   debian  .deb, in a Debian 13 container (podman)
 #   fedora  .rpm, in a Fedora container (podman)
 #   arch    .pkg.tar.zst, with makepkg on this machine (must be Arch or an Arch derivative)
-#   appimage  any distro; built here
+#   appimage  any distro; built in the Debian 13 container (older glibc), with libsidplayfp inside
 # Usage: packaging/build-packages.sh [debian] [fedora] [arch] [appimage]   (default: all)
+# MAKEPKG_ARGS adds makepkg options (e.g. --nodeps when Rust comes from a user-local rustup).
 # Packages land in desktop/dist/. Builds the committed tree (HEAD) plus uncommitted changes to
 # tracked files.
 set -eu
@@ -38,11 +39,9 @@ for t in $targets; do
         debian) container debian deb ;;
         fedora) container fedora rpm ;;
         arch)
-            (cd "$here/packaging/arch" && CHIPSERVER_REPO="git+file://$root" makepkg -f --cleanbuild)
+            (cd "$here/packaging/arch" && CHIPSERVER_REPO="git+file://$root" makepkg -f --cleanbuild ${MAKEPKG_ARGS:-})
             mv "$here"/packaging/arch/*.pkg.tar.zst "$dist/" ;;
-        appimage)
-            (cd "$here" && ./build-sidecar.sh && npx tauri build --bundles appimage)
-            cp "$here"/src-tauri/target/release/bundle/appimage/*.AppImage "$dist/" ;;
+        appimage) container debian appimage ;;
         *) echo "unknown target: $t" >&2; exit 2 ;;
     esac
 done

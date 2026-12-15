@@ -97,7 +97,21 @@ fn start(app: &AppHandle) -> Result<String, String> {
     let _ = fs::write(&port_file, port.to_string());
     let log_path = data.join("server.log");
     let log = fs::File::create(&log_path).map_err(|e| e.to_string())?;
-    let mut child = Command::new(&exe)
+    let mut cmd = Command::new(&exe);
+    if let Ok(appdir) = std::env::var("APPDIR") {
+        // in an AppImage, its launcher points these at the AppImage's own libraries, for the web
+        // view; the server and the system ffmpeg it runs must use the system's
+        for k in ["LD_LIBRARY_PATH", "LD_LIBRARY_PATH_ORIG", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH",
+                  "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0", "GIO_MODULE_DIR",
+                  "GDK_PIXBUF_MODULE_FILE", "GTK_PATH", "PERLLIB", "QT_PLUGIN_PATH"] {
+            cmd.env_remove(k);
+        }
+        if let Ok(path) = std::env::var("PATH") {
+            let kept: Vec<&str> = path.split(':').filter(|p| !p.is_empty() && !p.starts_with(&appdir)).collect();
+            cmd.env("PATH", kept.join(":"));
+        }
+    }
+    let mut child = cmd
         .arg("-c")
         .arg(&cfg)
         .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
