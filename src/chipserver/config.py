@@ -106,23 +106,48 @@ def load(path: str | os.PathLike | None = None) -> Config:
     return cfg
 
 
-def load_web_sources(cfg: Config) -> None:
-    """Adds the folders added in the web player (the catalog's `sources` table) to cfg.sources,
-    after the config file's; a name the config file already uses is skipped."""
-    import sqlite3
-    db = cfg.db_path
-    if not db.exists():
-        return
-    cfg.sources[:] = [s for s in cfg.sources if s.origin != "web"]
-    taken = {s.name for s in cfg.sources}
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+def web_sources_path(cfg: Config) -> Path:
+    return cfg.data_dir / "sources.json"
+
+
+def read_web_sources(cfg: Config) -> list[dict]:
+    """The folders added in the web player: data/sources.json (a file of its own, so adding a
+    folder never waits for a scan that's writing the catalog)."""
+    import json
+    p = web_sources_path(cfg)
+    if p.exists():
+        return json.loads(p.read_text())
+    import sqlite3                         # written to the catalog by the first version of this
+    if not cfg.db_path.exists():
+        return []
+    con = sqlite3.connect(f"file:{cfg.db_path}?mode=ro", uri=True)
     try:
         rows = con.execute("SELECT name, label, path, kind, renders_of FROM sources ORDER BY added").fetchall()
-    except sqlite3.OperationalError:      # a catalog from before web-added folders
+    except sqlite3.OperationalError:
         rows = []
     finally:
         con.close()
-    for name, label, path, kind, renders_of in rows:
+    return [dict(name=n, label=l, path=p_, kind=k, renders_of=r) for n, l, p_, k, r in rows]
+
+
+def write_web_sources(cfg: Config) -> None:
+    import json
+    p = web_sources_path(cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    rows = [dict(name=s.name, label=s.label, path=str(s.path), kind=s.kind, renders_of=s.renders_of)
+            for s in cfg.sources if s.origin == "web"]
+    tmp = p.with_suffix(".json.part")
+    tmp.write_text(json.dumps(rows, indent=2) + "\n")
+    os.replace(tmp, p)
+
+
+def load_web_sources(cfg: Config) -> None:
+    """Adds the folders added in the web player to cfg.sources, after the config file's; a name
+    the config file already uses is skipped."""
+    cfg.sources[:] = [s for s in cfg.sources if s.origin != "web"]
+    taken = {s.name for s in cfg.sources}
+    for r in read_web_sources(cfg):
+        name, label, path, kind, renders_of = r["name"], r.get("label") or r["name"], r["path"], r.get("kind", "collection"), r.get("renders_of")
         if name not in taken and kind in KINDS:
             cfg.sources.append(Source(name=name, path=Path(path), kind=kind, label=label,
                                       renders_of=renders_of, origin="web"))

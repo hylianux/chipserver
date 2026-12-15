@@ -76,3 +76,32 @@ def test_only_admins_change_the_library(setup):
     assert client.get("/web/admin/sources").status_code == 403
     assert client.post("/web/admin/sources/add", json={"path": str(tmp / "music")}).status_code == 403
     assert client.get("/web/tracks").status_code == 200
+
+
+def test_adding_during_a_scan_queues_it(setup, monkeypatch):
+    client, tmp, cfg_path = setup
+    other = tmp / "other" / "G"
+    other.mkdir(parents=True)
+    (other / "three.mod").write_bytes(make_mod("third song"))
+    import threading
+
+    from chipserver import scanner
+    gate = threading.Event()
+    real = scanner.probe_file
+
+    def slow(*a, **kw):          # hold the first scan until the second folder is added
+        gate.wait(5)
+        return real(*a, **kw)
+    monkeypatch.setattr(scanner, "probe_file", slow)
+    login(client, "admin", "pw")
+    assert client.post("/web/admin/sources/add", json={"path": str(tmp / "music"), "label": "First"}).status_code == 200
+    r = client.post("/web/admin/sources/add", json={"path": str(tmp / "other"), "label": "Second"})
+    assert r.status_code == 200 and r.json()["queued"] == ["second"]
+    assert client.get("/web/admin/scan").json()["queued"] == ["second"]
+    # a folder that's already waiting isn't queued twice
+    assert client.post("/web/admin/scan", json={"source": "second"}).json()["queued"] == ["second"]
+    gate.set()
+    st = wait_scan(client)
+    assert st["phase"] == "done" and set(st["results"]) == {"first", "second"}
+    assert client.get("/web/filters").json()["total"] == 3
+    assert (tmp / "data" / "sources.json").exists()

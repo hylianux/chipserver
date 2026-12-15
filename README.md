@@ -28,7 +28,7 @@ config's `[[user]]` section.
 
 Music folders can also be added without editing the config: open the server's address in a
 browser, sign in as an admin, and use **Library** to pick folders on the server, choose their kind
-and scan them (with progress). Those folders are kept in the catalog (`sources` table); the
+and scan them (with progress). Those folders are kept in `data/sources.json`; the
 config's `[[source]]` blocks still work and show up there too, marked "config file". The web
 player browses by **Tunes** (every title, with sorting and filters) and **Folders** (the folders
 as they are on disk), besides artists and albums, and each tune can be downloaded as its original

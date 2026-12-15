@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .. import classify, db, scanner
+from .. import classify, config, db, scanner
 from ..config import KINDS, Source
 from .subsonic import SONG_SQL, Api
 
@@ -40,50 +40,73 @@ MAX_PAGE = 500
 
 
 class Scans:
-    """One scan at a time, in a thread, with its progress for the web page."""
+    """Scans run one at a time in a worker thread; asking for more while one runs queues them.
+    Each queued item is one folder; tunes are re-sorted after every folder, so each one's tunes
+    show up as soon as it's read."""
 
     def __init__(self, api: Api):
         self.api = api
         self.thread: threading.Thread | None = None
-        self.state: dict = {"running": False}
+        self.lock = threading.Lock()
+        self.queue: list[tuple[str, bool, bool]] = []      # (source, full, failed)
+        self.state: dict = {"running": False, "queued": []}
 
     def running(self) -> bool:
         return bool(self.thread and self.thread.is_alive())
 
-    def start(self, only: list[str] | None = None, full: bool = False, failed: bool = False) -> bool:
-        if self.running() or (self.api.scan_thread and self.api.scan_thread.is_alive()):
-            return False
+    def start(self, only: list[str] | None = None, full: bool = False, failed: bool = False) -> list[str]:
+        """Queues the folders (all when only is None); returns the queue's folder names."""
+        names = only or [s.name for s in self.api.cfg.sources]
+        with self.lock:
+            current = self.state.get("source") if self.running() else None
+            for n in names:
+                if not any(q[0] == n for q in self.queue) and not (n == current and not (full or failed)):
+                    self.queue.append((n, full, failed))
+            self.state["queued"] = [q[0] for q in self.queue]
+            if not self.running():
+                self.state = {"running": True, "phase": "starting", "source": None, "done": 0, "total": 0,
+                              "files": 0, "unreadable": 0, "started": time.time(), "finished": None,
+                              "error": None, "results": {}, "queued": self.state["queued"]}
+                self.thread = threading.Thread(target=self._work, name="web-scan", daemon=True)
+                self.api.scan_thread = self.thread      # so Subsonic's getScanStatus sees it too
+                self.thread.start()
+            return list(self.state["queued"])
+
+    def cancel(self, name: str) -> None:
+        with self.lock:
+            self.queue = [q for q in self.queue if q[0] != name]
+            self.state["queued"] = [q[0] for q in self.queue]
+
+    def _work(self) -> None:
         cfg = self.api.cfg
-        names = only or [s.name for s in cfg.sources]
-        self.state = {"running": True, "phase": "starting", "sources": names, "started": time.time(),
-                      "source": None, "done": 0, "total": 0, "files": 0, "unreadable": 0, "finished": None,
-                      "error": None, "results": {}}
-
-        def progress(d):
-            self.state.update(d)
-
-        def run():
-            try:
-                stats = scanner.scan(cfg, only=names, full=full, failed=failed, progress=progress)
-                self.state.update(phase="organizing", source=None, results=stats)
-                with self.api.write_lock:
-                    con = db.connect(cfg.db_path)
-                    try:
-                        self.state["tracks"] = classify.build(con, cfg)
-                    finally:
-                        con.close()
-                self.api.cache.clear()
-                self.state.update(phase="done")
-            except Exception as e:  # noqa: BLE001
-                log.exception("scan failed")
-                self.state.update(phase="failed", error=f"{type(e).__name__}: {e}")
-            finally:
-                self.state.update(running=False, finished=time.time())
-
-        self.thread = threading.Thread(target=run, name="web-scan", daemon=True)
-        self.api.scan_thread = self.thread          # so Subsonic's getScanStatus sees it too
-        self.thread.start()
-        return True
+        errors = []
+        try:
+            while True:
+                with self.lock:
+                    if not self.queue:
+                        break
+                    name, full, failed = self.queue.pop(0)
+                    self.state["queued"] = [q[0] for q in self.queue]
+                if name not in {s.name for s in cfg.sources}:    # removed while it waited
+                    continue
+                self.state.update(source=name, phase="listing", done=0, total=0, unreadable=0)
+                try:
+                    stats = scanner.scan(cfg, only=[name], full=full, failed=failed, progress=self.state.update)
+                    self.state["results"].update(stats)
+                    self.state.update(phase="organizing")
+                    with self.api.write_lock:
+                        con = db.connect(cfg.db_path)
+                        try:
+                            self.state["tracks"] = classify.build(con, cfg)
+                        finally:
+                            con.close()
+                    self.api.cache.clear()
+                except Exception as e:  # noqa: BLE001 - go on with the next folder
+                    log.exception("scan of %s failed", name)
+                    errors.append(f"{name}: {type(e).__name__}: {e}")
+            self.state.update(phase="failed" if errors else "done", source=None, error="; ".join(errors) or None)
+        finally:
+            self.state.update(running=False, finished=time.time())
 
 
 def _slug(text: str, taken: set[str]) -> str:
@@ -292,15 +315,11 @@ def routes(api: Api, sessions) -> list:
             return JSONResponse({"error": "Pick the folder these are recordings of"}, status_code=400)
         label = (str(body.get("label") or "").strip() or path.name)[:80]
         name = _slug(label, {s.name for s in api.cfg.sources})
-        with api.write_lock:
-            api.con.execute("INSERT INTO sources (name, label, path, kind, renders_of, added) VALUES (?,?,?,?,?,?)",
-                            (name, label, str(path), kind, renders_of, int(time.time())))
-            api.con.commit()
         api.cfg.sources.append(Source(name=name, path=path, kind=kind, label=label, renders_of=renders_of, origin="web"))
+        config.write_web_sources(api.cfg)
         refresh_sources()
-        if body.get("scan", True):
-            scans.start(only=[name])
-        return JSONResponse({"name": name})
+        queued = scans.start(only=[name]) if body.get("scan", True) else []
+        return JSONResponse({"name": name, "queued": queued, "scanning_now": scans.state.get("source")})
 
     async def remove_source(request: Request) -> Response:
         user, err = admin_of(request)
@@ -312,22 +331,24 @@ def routes(api: Api, sessions) -> list:
             return JSONResponse({"error": "No such folder"}, status_code=404)
         if src.origin != "web":
             return JSONResponse({"error": "This folder is set in the config file; remove it there"}, status_code=400)
-        if scans.running():
-            return JSONResponse({"error": "Wait for the scan to finish"}, status_code=409)
+        if scans.running() and scans.state.get("source") == name:
+            return JSONResponse({"error": "That folder is being scanned; wait for it to finish"}, status_code=409)
+        scans.cancel(name)
+        api.cfg.sources[:] = [s for s in api.cfg.sources if s.name != name]
+        config.write_web_sources(api.cfg)
+        refresh_sources()
 
         def run():
             with api.write_lock:
                 con = db.connect(api.cfg.db_path)
                 try:
-                    con.execute("DELETE FROM sources WHERE name = ?", (name,))
                     con.execute("DELETE FROM files WHERE source = ?", (name,))
                     con.commit()
-                    api.cfg.sources[:] = [s for s in api.cfg.sources if s.name != name]
                     classify.build(con, api.cfg)
                 finally:
                     con.close()
+            api.cache.clear()
         await run_in_threadpool(run)
-        refresh_sources()
         return JSONResponse({})
 
     async def scan(request: Request) -> Response:
@@ -341,10 +362,21 @@ def routes(api: Api, sessions) -> list:
                 return JSONResponse({"error": "No such folder"}, status_code=404)
             if not api.cfg.sources:
                 return JSONResponse({"error": "Add a folder first"}, status_code=400)
-            if not scans.start(only=only, full=bool(body.get("full")), failed=bool(body.get("failed"))):
-                return JSONResponse({"error": "A scan is already running"}, status_code=409)
+            scans.start(only=only, full=bool(body.get("full")), failed=bool(body.get("failed")))
         return JSONResponse(scans.state)
 
+    def safe(fn):
+        """Any failure answers with JSON the page can show, never a bare 500 page."""
+        async def wrapped(request: Request) -> Response:
+            try:
+                return await fn(request)
+            except Exception as e:  # noqa: BLE001
+                log.exception("%s failed", request.url.path)
+                return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+        return wrapped
+
+    tracks, filters, folder, sources, browse, add_source, remove_source, scan = map(safe, (
+        tracks, filters, folder, sources, browse, add_source, remove_source, scan))
     return [
         Route("/web/tracks", tracks),
         Route("/web/filters", filters),

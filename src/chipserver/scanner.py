@@ -348,7 +348,7 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
                     shown = time.time()
                     report(dict(source=src.name, phase="reading", files=len(seen), total=len(todo),
                                 done=done, unreadable=failed))
-                if time.time() - last > 10 or done == len(todo):
+                if time.time() - last > 1 or done == len(todo):   # short write locks: others write too
                     con.commit()
                     last = time.time()
                     rate = done / max(last - t1, 1e-6)

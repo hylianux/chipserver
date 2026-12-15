@@ -58,7 +58,8 @@ async function webJson(path, params = {}, body) {
   const r = await fetch(`web/${path}${q.size ? `?${q}` : ""}`, body === undefined ? { credentials: "same-origin" }
     : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (r.status === 401) { showLogin(); throw new ApiError(10, "Not signed in"); }
-  const data = await r.json();
+  let data;
+  try { data = await r.json(); } catch { throw new Error(`The server answered with an error (HTTP ${r.status})`); }
   if (!r.ok || data.error) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
 }
@@ -465,19 +466,22 @@ const pages = {
       showScan(data.scan);
     }
 
+    const labelOf = (name) => data?.sources.find((s) => s.name === name)?.label || name;
+
     function showScan(st) {
       if (!st || (!st.running && !st.finished)) { status.replaceChildren(); return; }
-      const label = data?.sources.find((s) => s.name === st.source)?.label || st.source || "";
+      const label = labelOf(st.source || "");
       let text;
       if (st.phase === "listing") text = `Listing files in ${label}…`;
       else if (st.phase === "reading") text = `Reading ${label}: ${st.done.toLocaleString()} of ${st.total.toLocaleString()} new or changed files`
         + (st.unreadable ? ` (${st.unreadable} unreadable)` : "");
-      else if (st.phase === "organizing") text = "Organizing tunes into artists and albums…";
+      else if (st.phase === "organizing") text = `Sorting ${label}'s tunes into artists and albums…`;
       else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.`;
       else if (st.phase === "failed") text = `Scan failed: ${st.error}`;
       else text = "Starting…";
       const pct = st.phase === "reading" && st.total ? (st.done / st.total) * 100 : st.phase === "organizing" || st.phase === "done" ? 100 : 0;
-      status.replaceChildren(h("p", {}, text), st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null);
+      const queued = st.running && st.queued?.length ? h("p", { class: "sub" }, `Waiting to scan next: ${st.queued.map(labelOf).join(", ")}`) : null;
+      status.replaceChildren(h("p", {}, text), st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued);
     }
 
     let polling = false;
@@ -495,7 +499,12 @@ const pages = {
     }
 
     async function startScan(body) {
-      try { showScan(await webJson("admin/scan", {}, body)); poll(); } catch (e) { toast(e.message); }
+      try {
+        const st = await webJson("admin/scan", {}, body);
+        showScan(st);
+        if (st.queued?.length && st.source) toast(`Queued; ${labelOf(st.source)} is being scanned first`);
+        poll();
+      } catch (e) { toast(e.message); }
     }
 
     async function remove(s) {
@@ -532,10 +541,11 @@ const pages = {
     const addForm = h("form", { class: "add-folder", onsubmit: async (e) => {
       e.preventDefault();
       try {
-        await webJson("admin/sources/add", {}, { path: pathInput.value, label: labelInput.value, kind: kindSel.value,
+        const added = await webJson("admin/sources/add", {}, { path: pathInput.value, label: labelInput.value, kind: kindSel.value,
           renders_of: kindSel.value === "renders" ? rendersSel.value : null, scan: true });
         labelInput.dataset.touched = "";
-        toast("Added; scanning it now");
+        toast(added.scanning_now && added.scanning_now !== added.name
+          ? `Added; it'll be scanned after ${labelOf(added.scanning_now)}` : "Added; scanning it now");
         await refresh();
         poll();
       } catch (err) { toast(err.message); }

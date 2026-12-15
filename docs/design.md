@@ -267,11 +267,15 @@ when the companion sits next to the module as `<module>.nt` and the module is lo
 
 - Admins add and remove music folders on the **Library** page: a folder picker over the server's
   file system (`/web/admin/browse`, admin only, read-only listing), a name and a kind. New folders
-  go in the catalog's `sources` table and `config.load` appends them after the config file's
+  go in `data/sources.json` (a file of its own, so adding a folder never waits on a scan that's
+  writing the catalog) and `config.load` appends them after the config file's
   `[[source]]` blocks, so the CLI (`chipserver scan`) sees them too. Overlapping folders are refused.
   Removing a folder deletes its catalog rows (never files) and rebuilds tracks.
-- Scans started there (`/web/admin/scan`) run in a thread, one at a time, and report progress
-  (listing, reading n of m, organizing); Subsonic's `getScanStatus` sees the same scan.
+- Scans started there (`/web/admin/scan`) run in a worker thread, one folder at a time; asking
+  for more while one runs queues them (a folder already waiting isn't queued twice), and tunes are
+  re-sorted after each folder so its tunes appear right away. Progress: listing, reading n of m,
+  organizing, and what's queued. Subsonic's `getScanStatus` sees the same scan. The scanner
+  commits every second, so other writes (stars, play counts) never wait long.
 - **Tunes** (`/web/tracks`: paged, sorted by title, artist, date added, length or format, filtered by
   text, format and folder) and **Folders** (`/web/folder`: the source's directory tree, built once per
   classify and cached) exist because most of this music isn't organized in albums: collections like

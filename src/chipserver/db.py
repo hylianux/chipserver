@@ -109,15 +109,6 @@ CREATE INDEX IF NOT EXISTS tracks_file ON tracks(file_id);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
--- Folders added in the web player (the config file's [[source]] blocks are the others).
-CREATE TABLE IF NOT EXISTS sources (
-    name        TEXT PRIMARY KEY,
-    label       TEXT NOT NULL,
-    path        TEXT NOT NULL,
-    kind        TEXT NOT NULL,
-    renders_of  TEXT,
-    added       INTEGER NOT NULL
-);
 """
 
 
