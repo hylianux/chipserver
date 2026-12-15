@@ -86,6 +86,8 @@ def _probe_audio(path: str, row: dict) -> None:
     row.update(decoder="audio", format=row["ext"], duration=float(fmt.get("duration") or 0) or None,
                title=tags.get("title"), artist=tags.get("artist"), released=tags.get("date"),
                message=tags.get("comment"))
+    if any((s.get("disposition") or {}).get("attached_pic") for s in j.get("streams", [])):
+        row["extra"] = json.dumps({"picture": True})       # cover art embedded in the file
 
 
 def _probe_openmpt(data: bytes, row: dict) -> None:
@@ -226,7 +228,7 @@ def probe_file(src: Source, relpath: str, size: int, mtime: int) -> dict:
         if _looks_like_audio(data):                   # an MP3 (or WAV, OGG, FLAC) with a module's name
             _probe_audio(path, row)
             row["format"] = _looks_like_audio(data)
-            row["extra"] = json.dumps({"misnamed": True})
+            row["extra"] = json.dumps({**json.loads(row["extra"] or "{}"), "misnamed": True})
             return row
         u = unwrap.unwrap(data)
         if u and UNWRAP_DIR:
@@ -297,9 +299,11 @@ UPSERT = (f"INSERT INTO files ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(
 
 
 def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: int | None = None,
-         exts: set[str] | None = None, failed: bool = False, progress=None) -> dict:
+         exts: set[str] | None = None, failed: bool = False, progress=None, stop=None) -> dict:
     """Reads new and changed files. progress(dict), when given, is called as the scan goes:
-    {source, phase: listing|reading, files, total, done, unreadable}."""
+    {source, phase: listing|reading, files, total, done, unreadable}. stop: a threading.Event;
+    when set, the scan ends after the files being read (what's read is kept, the rest is read by
+    the next scan) and the result has stopped=True."""
     report = progress or (lambda d: None)
     global HVLPCM, SC68PCM, UNWRAP_DIR
     HVLPCM, SC68PCM, UNWRAP_DIR = cfg.hvlpcm, cfg.sc68pcm, cfg.data_dir
@@ -309,6 +313,8 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
     for src in cfg.sources:
         if only and src.name not in only:
             continue
+        if stop is not None and stop.is_set():
+            break
         if not src.path.is_dir():
             print(f"[{src.name}] missing: {src.path}", file=sys.stderr)
             continue
@@ -339,7 +345,9 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
         done = failed = 0
         report(dict(source=src.name, phase="reading", files=len(seen), total=len(todo), done=0, unreadable=0))
         t1 = last = shown = time.time()
-        with ThreadPoolExecutor(cfg.scan_threads) as ex:
+        ex = ThreadPoolExecutor(cfg.scan_threads)
+        stopped = False
+        try:
             for row in ex.map(lambda a: probe_file(src, *a), todo):
                 con.execute(UPSERT, [row[c] for c in COLUMNS])
                 done += 1
@@ -355,9 +363,17 @@ def scan(cfg: Config, only: list[str] | None = None, full: bool = False, limit: 
                     eta = (len(todo) - done) / rate if rate else 0
                     print(f"[{src.name}] {done}/{len(todo)}  {rate:.0f}/s  eta {eta / 60:.0f} min  "
                           f"unreadable {failed}", flush=True)
+                if stop is not None and stop.is_set():
+                    stopped = True
+                    break
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
         con.commit()
         stats[src.name] = dict(files=len(seen), read=done, unreadable=failed, removed=len(gone),
-                               seconds=round(time.time() - t0))
+                               seconds=round(time.time() - t0), stopped=stopped)
+        if stopped:
+            print(f"[{src.name}] stopped after {done} of {len(todo)}", flush=True)
+            break
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_scan', ?)", (str(int(time.time())),))
     con.commit()
     con.close()

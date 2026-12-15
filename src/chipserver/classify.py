@@ -335,11 +335,14 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
                     [[r[c] for c in cols] for r in rows])
     con.execute("DELETE FROM albums")
     con.execute("""
-        INSERT INTO albums (id, name, artist, artist_id, source, song_count, duration, genre, created)
+        INSERT INTO albums (id, name, artist, artist_id, source, song_count, duration, genre, created, cover)
         SELECT album_id, album, artist, artist_id, source, COUNT(*), CAST(SUM(duration) AS INTEGER),
                (SELECT genre FROM tracks t2 WHERE t2.album_id = t.album_id AND t2.visible
                 GROUP BY genre ORDER BY COUNT(*) DESC LIMIT 1),
-               MAX(created)
+               MAX(created),
+               (SELECT t3.id FROM tracks t3 JOIN files f ON f.id = t3.file_id
+                WHERE t3.album_id = t.album_id AND t3.visible AND f.extra LIKE '%"picture": true%'
+                ORDER BY t3.track_no LIMIT 1)
         FROM tracks t WHERE visible GROUP BY album_id""")
     con.execute("DELETE FROM artists")
     con.execute("""

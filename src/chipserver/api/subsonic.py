@@ -11,6 +11,7 @@ import json
 import hmac
 import logging
 import os
+import subprocess
 import random
 import secrets
 import re
@@ -26,7 +27,7 @@ from starlette.responses import FileResponse, Response
 
 from .. import classify, companions, db, scanner, unwrap
 from ..config import Config
-from . import covers, streaming
+from . import streaming
 from .responses import (GENERIC, MISSING_PARAM, NOT_AUTHORIZED, NOT_FOUND, AUTH_NOT_SUPPORTED,
                         WRONG_CREDENTIALS, ApiError, error, ok)
 
@@ -35,7 +36,7 @@ log = logging.getLogger("chipserver.api")
 IGNORED_ARTICLES = ["The", "El", "La", "Los", "Las", "Le", "Les"]
 MAX_PAGE = 500
 
-SONG_SQL = """SELECT t.*, f.relpath, f.size, f.released, f.channels, f.mtime AS file_mtime
+SONG_SQL = """SELECT t.*, f.relpath, f.size, f.released, f.channels, f.mtime AS file_mtime, f.extra AS file_extra
               FROM tracks t JOIN files f ON f.id = t.file_id"""
 
 
@@ -73,6 +74,7 @@ class Api:
         self.now_playing: dict[tuple[str, str], tuple[str, float]] = {}  # (user, client) -> (track, when)
         self.scan_thread: threading.Thread | None = None
         self.cache: dict = {}
+        self.covers: dict = {}
         self.renderers = streaming.Renderers(cfg.sidpcm, cfg.soundfont, cfg.prefer_recordings, cfg.hvlpcm,
                                              cfg.sc68pcm)
         self.renders = streaming.RenderCache(cfg.data_dir / "cache", cfg.cache_max_mb * 1024 * 1024, cfg.max_renders)
@@ -173,7 +175,7 @@ class Api:
             s = {
                 "id": r["id"], "parent": r["album_id"], "isDir": False, "title": r["title"],
                 "album": r["album"], "artist": r["artist"], "track": r["track_no"],
-                "year": _year(r["released"]), "genre": r["genre"], "coverArt": r["album_id"],
+                "year": _year(r["released"]), "genre": r["genre"],
                 "size": r["size"], "contentType": streaming.original_type(fmt), "suffix": fmt,
                 "duration": int(round(r["duration"])), "bitRate": self.cfg.stream_bitrate,
                 "path": f"{r['source']}/{r['relpath']}", "isVideo": False, "discNumber": 1,
@@ -191,6 +193,8 @@ class Api:
             }
             if not direct:
                 s["transcodedSuffix"], s["transcodedContentType"] = tsuffix, tctype
+            if r["file_extra"] and '"picture": true' in r["file_extra"]:
+                s["coverArt"] = r["id"]           # only files with embedded art have a picture
             out.append(s)
         return out
 
@@ -201,12 +205,14 @@ class Api:
         for r in rows:
             a = {
                 "id": r["id"], "name": r["name"], "artist": r["artist"], "artistId": r["artist_id"],
-                "coverArt": r["id"], "songCount": r["song_count"], "duration": r["duration"],
+                "songCount": r["song_count"], "duration": r["duration"],
                 "created": _iso(r["created"]), "genre": r["genre"], "starred": _iso(stars.get(r["id"])),
                 "displayArtist": r["artist"], "artists": [{"id": r["artist_id"], "name": r["artist"]}],
                 "genres": [{"name": r["genre"]}], "isCompilation": False, "releaseTypes": ["Album"],
                 "recordLabels": [], "sortName": r["name"], "musicBrainzId": "", "userRating": 0,
             }
+            if r["cover"]:
+                a["coverArt"] = r["cover"]
             if child_style:   # getAlbumList (v1) / getMusicDirectory children
                 a.update({"title": r["name"], "album": r["name"], "parent": r["artist_id"], "isDir": True})
             out.append(a)
@@ -215,9 +221,31 @@ class Api:
     def artists(self, user: str, rows) -> list[dict]:
         rows = list(rows)
         stars = self._stars(user, (r["id"] for r in rows))
-        return [{"id": r["id"], "name": r["name"], "albumCount": r["album_count"], "coverArt": r["id"],
+        return [{"id": r["id"], "name": r["name"], "albumCount": r["album_count"],
                  "starred": _iso(stars.get(r["id"])), "sortName": _sort_name(r["name"]),
                  "roles": ["artist", "albumartist"]} for r in rows]
+
+    def cover_art(self, cid: str, size: int) -> bytes | None:
+        """The picture embedded in a track's file (or, for an album, in one of its tracks)."""
+        key = (cid, size)
+        if key in self.covers:
+            return self.covers[key]
+        if cid.startswith("al-"):
+            r = self.q1("SELECT cover FROM albums WHERE id=?", cid)
+            cid = r and r["cover"]
+        r = self.q1(SONG_SQL + " WHERE t.id = ?", cid) if cid else None
+        jpg = None
+        if r and r["file_extra"] and '"picture": true' in r["file_extra"]:
+            path = os.path.join(self.paths.get(r["source"], ""), r["relpath"])
+            out = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1",
+                                  "-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease",
+                                  "-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "pipe:1"],
+                                 capture_output=True, timeout=30, check=False)
+            jpg = out.stdout or None
+        if len(self.covers) > 500:
+            self.covers.clear()
+        self.covers[key] = jpg
+        return jpg
 
     def song_row(self, sid: str):
         r = self.q1(SONG_SQL + " WHERE t.id = ?", sid)
@@ -331,7 +359,7 @@ class Api:
             arts = self.artist_rows([self.folders[int(did) - 1].name])
             return {"directory": {"id": did, "name": self.folders[int(did) - 1].label,
                                   "child": [{"id": a["id"], "title": a["name"], "name": a["name"], "isDir": True,
-                                             "parent": did, "coverArt": a["id"]} for a in arts]}}
+                                             "parent": did} for a in arts]}}
         raise ApiError(NOT_FOUND, "Directory not found")
 
     def _album_list(self, user, p):
@@ -608,7 +636,7 @@ class Api:
                          JOIN tracks t ON t.id = pt.track WHERE pt.playlist=?""", r["id"])
         return {"id": r["id"], "name": r["name"], "comment": r["comment"], "owner": r["owner"],
                 "public": bool(r["public"]), "songCount": agg["n"], "duration": int(agg["d"]),
-                "created": _iso(r["created"]), "changed": _iso(r["changed"]), "coverArt": r["id"]}
+                "created": _iso(r["created"]), "changed": _iso(r["changed"])}
 
     def getPlaylists(self, user, p):
         rows = self.q("SELECT * FROM playlists WHERE owner=? OR public=1 ORDER BY name COLLATE NOCASE", user)
@@ -811,9 +839,11 @@ def make_endpoint(api: Api, sessions=None):
 async def binary(api: Api, method: str, user: str, p: Params, request: Request) -> Response:
     if method == "getCoverArt":
         cid = api._need(p, "id")
-        size = Api._int(p, "size", 300, 32, 1200)
-        png = await run_in_threadpool(covers.cover_png, cid, size)
-        return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+        size = Api._int(p, "size", 600, 32, 1200)
+        jpg = await run_in_threadpool(api.cover_art, cid, size)
+        if not jpg:
+            raise ApiError(NOT_FOUND, "No cover art")
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
     if method == "getAvatar":
         raise ApiError(NOT_FOUND, "No avatar")
     sid = api._need(p, "id")

@@ -109,7 +109,8 @@ $("#logout").addEventListener("click", async () => {
 
 function albumTile(a) {
   return h("a", { class: "tile", href: `#/album/${enc(a.id)}` },
-    h("img", { src: coverUrl(a.coverArt, 300), alt: "", loading: "lazy" }),
+    a.coverArt ? h("img", { src: coverUrl(a.coverArt, 300), alt: "", loading: "lazy" })
+      : h("div", { class: "tile-art", "aria-hidden": "true" }, h("span", {}, a.genre || ""), h("b", {}, `${a.songCount} tunes`)),
     h("span", { class: "tile-title" }, a.name),
     h("span", { class: "tile-sub" }, a.artist));
 }
@@ -352,7 +353,7 @@ const pages = {
     const songs = a.song || [];
     return h("div", {},
       h("div", { class: "album-head" },
-        h("img", { class: "album-cover", src: coverUrl(a.coverArt, 400), alt: "" }),
+        a.coverArt ? h("img", { class: "album-cover", src: coverUrl(a.coverArt, 400), alt: "" }) : null,
         h("div", {},
           h("p", { class: "kicker" }, a.genre || "Album"),
           h("h1", {}, a.name),
@@ -421,7 +422,7 @@ const pages = {
         h("div", { class: "buttons" }, h("button", { type: "button", onclick: playRandom, dataset: { autofocus: "" } }, "Play 50 random tunes"))));
     }
     return h("div", { class: "now" },
-      h("img", { class: "now-cover", src: coverUrl(s.coverArt, 600), alt: "" }),
+      s.coverArt ? h("img", { class: "now-cover", src: coverUrl(s.coverArt, 600), alt: "" }) : null,
       h("div", { class: "now-info" },
         h("p", { class: "kicker" }, `${s.genre || s.suffix} · ${s.suffix} · ${player.engine === "mod" ? "in browser" : "server"}`),
         h("h1", {}, s.title),
@@ -477,11 +478,17 @@ const pages = {
         + (st.unreadable ? ` (${st.unreadable} unreadable)` : "");
       else if (st.phase === "organizing") text = `Sorting ${label}'s tunes into artists and albums…`;
       else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.`;
+      else if (st.phase === "stopped") text = `Scan stopped: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes so far. Scanning again picks up where it left off.`;
       else if (st.phase === "failed") text = `Scan failed: ${st.error}`;
       else text = "Starting…";
       const pct = st.phase === "reading" && st.total ? (st.done / st.total) * 100 : st.phase === "organizing" || st.phase === "done" ? 100 : 0;
       const queued = st.running && st.queued?.length ? h("p", { class: "sub" }, `Waiting to scan next: ${st.queued.map(labelOf).join(", ")}`) : null;
-      status.replaceChildren(h("p", {}, text), st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued);
+      if (st.running && st.stopping) text += " Stopping after the files being read…";
+      const stopBtn = st.running && !st.stopping ? h("button", { type: "button", class: "danger",
+        onclick: async () => { try { showScan(await webJson("admin/scan", {}, { stop: true })); } catch (e) { toast(e.message); } } },
+        st.queued?.length ? "Stop scanning (and clear the queue)" : "Stop scan") : null;
+      status.replaceChildren(h("div", { class: "page-head" }, h("p", {}, text), stopBtn),
+        st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued);
     }
 
     let polling = false;
@@ -538,13 +545,16 @@ const pages = {
       rendersRow.hidden = kindSel.value !== "renders";
       rendersSel.replaceChildren(...(data?.sources || []).filter((s) => s.kind !== "renders").map((s) => h("option", { value: s.name }, s.label)));
     });
+    const scanNow = h("input", { type: "checkbox", checked: true });
     const addForm = h("form", { class: "add-folder", onsubmit: async (e) => {
       e.preventDefault();
       try {
+        const scan = scanNow.checked;
         const added = await webJson("admin/sources/add", {}, { path: pathInput.value, label: labelInput.value, kind: kindSel.value,
-          renders_of: kindSel.value === "renders" ? rendersSel.value : null, scan: true });
+          renders_of: kindSel.value === "renders" ? rendersSel.value : null, scan });
         labelInput.dataset.touched = "";
-        toast(added.scanning_now && added.scanning_now !== added.name
+        toast(!scan ? "Added. Scan it, or Scan all folders, when you're ready"
+          : added.scanning_now && added.scanning_now !== added.name
           ? `Added; it'll be scanned after ${labelOf(added.scanning_now)}` : "Added; scanning it now");
         await refresh();
         poll();
@@ -561,7 +571,8 @@ const pages = {
         "Keygen music: one subfolder per cracking group, which becomes the artist. ",
         "Recordings: MP3/WAV/… renders of another folder's tunes, used for tunes that can't be played directly."),
       rendersRow,
-      h("button", { type: "submit" }, "Add folder and scan it"));
+      h("label", { class: "check" }, scanNow, " Scan it right away (otherwise use Scan or Scan all folders later)"),
+      h("button", { type: "submit" }, "Add folder"));
 
     await refresh();
     kindSel.replaceChildren(...data.kinds.map((k) => h("option", { value: k.value }, k.label)));
@@ -834,8 +845,8 @@ function showEngine() {
 
 function showNowPlaying(s) {
   const cover = $("#np-cover");
-  cover.src = coverUrl(s.coverArt, 120);
-  cover.hidden = false;
+  if (s.coverArt) cover.src = coverUrl(s.coverArt, 120);
+  cover.hidden = !s.coverArt;
   const title = $("#np-title"), artist = $("#np-artist");
   title.textContent = s.title;
   title.href = "#/now";
@@ -849,7 +860,7 @@ function showNowPlaying(s) {
   document.title = `${s.title} – ${s.artist} · chipserver`;
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: s.album,
-      artwork: [{ src: new URL(coverUrl(s.coverArt, 512), location.href).href, sizes: "512x512", type: "image/png" }] });
+      artwork: s.coverArt ? [{ src: new URL(coverUrl(s.coverArt, 512), location.href).href, sizes: "512x512", type: "image/jpeg" }] : [] });
   }
   for (const tr of document.querySelectorAll("tr.song")) tr.classList.toggle("playing", tr.dataset.id === s.id);
   if (location.hash === "#/now") route();

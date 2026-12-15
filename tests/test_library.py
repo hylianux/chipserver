@@ -105,3 +105,24 @@ def test_adding_during_a_scan_queues_it(setup, monkeypatch):
     assert st["phase"] == "done" and set(st["results"]) == {"first", "second"}
     assert client.get("/web/filters").json()["total"] == 3
     assert (tmp / "data" / "sources.json").exists()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs ffmpeg")
+def test_embedded_cover_art(setup):
+    import subprocess
+    client, tmp, _ = setup
+    art = tmp / "pics" / "Band"
+    art.mkdir(parents=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-f", "lavfi", "-i", "color=red:s=64x64:d=1",
+                    "-map", "0:a", "-map", "1:v", "-frames:v", "1", "-c:v", "mjpeg", "-disposition:v", "attached_pic",
+                    "-id3v2_version", "3", str(art / "with-art.mp3")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", str(art / "plain.mp3")], check=True)
+    login(client, "admin", "pw")
+    client.post("/web/admin/sources/add", json={"path": str(tmp / "pics"), "label": "Pics"})
+    wait_scan(client)
+    songs = {s["title"]: s for s in client.get("/web/tracks").json()["song"]}
+    assert "coverArt" in songs["with-art"] and "coverArt" not in songs["plain"]
+    r = client.get("/rest/getCoverArt", params={"id": songs["with-art"]["coverArt"], "size": 32})
+    assert r.headers["content-type"] == "image/jpeg" and r.content[:2] == b"\xff\xd8"
+    album = client.get("/rest/getAlbum", params={"id": songs["with-art"]["albumId"], "f": "json"}).json()
+    assert album["subsonic-response"]["album"]["coverArt"] == songs["with-art"]["id"]

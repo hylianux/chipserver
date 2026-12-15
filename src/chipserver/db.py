@@ -126,6 +126,8 @@ def connect(path: Path) -> sqlite3.Connection:
     if cols and "sort_rank" not in cols:   # derived table from an older version: rebuilt by classify
         con.execute("DROP TABLE tracks")
     con.executescript(SCHEMA)
+    if "cover" not in {r[1] for r in con.execute("PRAGMA table_info(albums)")}:
+        con.execute("ALTER TABLE albums ADD COLUMN cover TEXT")    # a track with an embedded picture
     return con
 
 

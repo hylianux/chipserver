@@ -125,9 +125,12 @@ def test_xml_default(client):
     assert r.headers["content-type"].startswith("application/xml") and 'status="ok"' in r.text
 
 
-def test_cover_png(client):
-    r = client.get("/rest/getCoverArt", params=creds(id="al-x", size=64))
-    assert r.headers["content-type"] == "image/png" and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+def test_no_made_up_cover_art(client):
+    # modules carry no pictures: no coverArt on songs or albums, and getCoverArt says not found
+    song = call(client, "search3", query="alpha", songCount=1)["searchResult3"]["song"][0]
+    assert "coverArt" not in song
+    assert "coverArt" not in call(client, "getAlbum", id=song["albumId"])["album"]
+    assert call(client, "getCoverArt", id=song["albumId"])["error"]["code"] == 70
 
 
 @pytest.mark.skipif(not shutil.which("ffprobe"), reason="needs ffmpeg")

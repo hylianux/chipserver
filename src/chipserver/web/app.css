@@ -70,7 +70,10 @@ h2 { font-size: 17px; margin: 0 0 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
 .tile { display: grid; gap: 4px; min-width: 0; padding: 6px; border-radius: var(--radius); }
 .tile:hover, .tile:focus-visible { background: var(--panel); }
-.tile img { width: 100%; aspect-ratio: 1; border-radius: 6px; background: var(--panel-2); image-rendering: pixelated; }
+.tile img { width: 100%; aspect-ratio: 1; border-radius: 6px; background: var(--panel-2); object-fit: cover; }
+.tile-art { display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 2; padding: 10px;
+  border-radius: 6px; background: var(--panel-2); color: var(--muted); font-size: 13px; }
+.tile-art b { color: var(--text); font-weight: 500; }
 .tile-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -251,3 +254,5 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 .dir-list .link-button { color: var(--text); text-align: left; width: 100%; }
 .dir-list .link-button:hover { background: var(--panel-2); }
 .kind-help { margin: 0; font-size: .9em; }
+.add-folder label.check { display: flex; gap: 8px; }
+.scan-status .page-head p { margin: 0; }

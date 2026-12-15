@@ -49,6 +49,7 @@ class Scans:
         self.thread: threading.Thread | None = None
         self.lock = threading.Lock()
         self.queue: list[tuple[str, bool, bool]] = []      # (source, full, failed)
+        self.stop_event = threading.Event()
         self.state: dict = {"running": False, "queued": []}
 
     def running(self) -> bool:
@@ -64,6 +65,7 @@ class Scans:
                     self.queue.append((n, full, failed))
             self.state["queued"] = [q[0] for q in self.queue]
             if not self.running():
+                self.stop_event.clear()
                 self.state = {"running": True, "phase": "starting", "source": None, "done": 0, "total": 0,
                               "files": 0, "unreadable": 0, "started": time.time(), "finished": None,
                               "error": None, "results": {}, "queued": self.state["queued"]}
@@ -71,6 +73,16 @@ class Scans:
                 self.api.scan_thread = self.thread      # so Subsonic's getScanStatus sees it too
                 self.thread.start()
             return list(self.state["queued"])
+
+    def stop(self) -> None:
+        """Ends the running scan after the files being read and drops the queue. What was read is
+        kept and sorted into tunes; the next scan of that folder reads the rest."""
+        with self.lock:
+            self.queue.clear()
+            self.state["queued"] = []
+            if self.running():
+                self.stop_event.set()
+                self.state["stopping"] = True
 
     def cancel(self, name: str) -> None:
         with self.lock:
@@ -91,7 +103,8 @@ class Scans:
                     continue
                 self.state.update(source=name, phase="listing", done=0, total=0, unreadable=0)
                 try:
-                    stats = scanner.scan(cfg, only=[name], full=full, failed=failed, progress=self.state.update)
+                    stats = scanner.scan(cfg, only=[name], full=full, failed=failed, progress=self.state.update,
+                                         stop=self.stop_event)
                     self.state["results"].update(stats)
                     self.state.update(phase="organizing")
                     with self.api.write_lock:
@@ -104,7 +117,9 @@ class Scans:
                 except Exception as e:  # noqa: BLE001 - go on with the next folder
                     log.exception("scan of %s failed", name)
                     errors.append(f"{name}: {type(e).__name__}: {e}")
-            self.state.update(phase="failed" if errors else "done", source=None, error="; ".join(errors) or None)
+            stopped = self.stop_event.is_set()
+            self.state.update(phase="failed" if errors else "stopped" if stopped else "done", source=None,
+                              error="; ".join(errors) or None, stopping=False)
         finally:
             self.state.update(running=False, finished=time.time())
 
@@ -362,7 +377,10 @@ def routes(api: Api, sessions) -> list:
                 return JSONResponse({"error": "No such folder"}, status_code=404)
             if not api.cfg.sources:
                 return JSONResponse({"error": "Add a folder first"}, status_code=400)
-            scans.start(only=only, full=bool(body.get("full")), failed=bool(body.get("failed")))
+            if body.get("stop"):
+                scans.stop()
+            else:
+                scans.start(only=only, full=bool(body.get("full")), failed=bool(body.get("failed")))
         return JSONResponse(scans.state)
 
     def safe(fn):
