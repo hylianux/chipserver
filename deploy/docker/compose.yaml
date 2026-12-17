@@ -11,7 +11,7 @@ services:
     container_name: chipserver
     restart: unless-stopped
     environment:
-      # a Subsonic login, in addition to any [[user]] in chipserver.toml
+      # optional: an admin made at start (otherwise the web player asks for one on first visit)
       CHIPSERVER_USER: ${CHIPSERVER_USER:-}
       CHIPSERVER_PASSWORD: ${CHIPSERVER_PASSWORD:-}
     ports:

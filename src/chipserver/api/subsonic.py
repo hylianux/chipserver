@@ -82,8 +82,6 @@ class Api:
         log.info("renderers: %s", self.renderers.summary())
         db.connect(cfg.db_path).close()   # create / migrate the schema once
         self.users = users_mod.Users(cfg)
-        if not cfg.open and not self.users.all():
-            log.warning("no [[user]] in the config, no users in the catalog and open = false: nobody can sign in")
 
     # ---- plumbing -----------------------------------------------------------------------
 

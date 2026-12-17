@@ -14,7 +14,22 @@ fluidsynth and a GM soundfont (MIDI), and a C/C++ compiler with libsidplayfp to 
 AHX/HVL helpers (`make -C native`).
 
 ```sh
-cp chipserver.example.toml chipserver.toml   # edit the source paths
+uv run chipserver serve       # that's all you need: then open http://<host>:4533 in a browser
+```
+
+The first time, the web player asks you to create the admin account. From the server's own
+computer that's all; from another one it also asks for the setup code the server prints when it
+starts, so nobody else on the network can claim a fresh server first. Then add music folders under
+**Admin → Music folders** and change anything else under **Admin → Settings**: open mode,
+streaming format and bitrate, recordings versus emulation, render limits, scan threads and single
+sign-on. Settings take effect at once and are kept in `data/settings.json` (`$CHIPSERVER_DATA` moves
+the data folder).
+
+A config file is optional. If there is one (`chipserver.toml`, or `-c`/`$CHIPSERVER_CONFIG`),
+whatever it sets wins and shows as "set in the config file" in Settings; see
+`chipserver.example.toml`. The command line has the rest:
+
+```sh
 uv run chipserver scan        # read new/changed files (sources are read-only), build tracks
 uv run chipserver classify    # rebuild artists/albums/titles only, no file reads
 uv run chipserver stats
@@ -23,12 +38,11 @@ uv run chipserver serve       # Subsonic API on port 4533
 uv run pytest
 ```
 
-Then add `http://<host>:4533` as a server in Feishin or SOFA King, with a user from the
-config's `[[user]]` section.
+Then add `http://<host>:4533` as a server in Feishin or SOFA King, with your user name and an
+app password from your Account page.
 
-Music folders can also be added without editing the config: open the server's address in a
-browser, sign in as an admin, and use **Library** to pick folders on the server, choose their kind
-and scan them (with progress). Those folders are kept in `data/sources.json`; the
+In **Admin → Music folders** you pick folders on the server, choose their kind and scan them (with
+progress). Those folders are kept in `data/sources.json`; the
 config's `[[source]]` blocks still work and show up there too, marked "config file". The web
 player browses by **Tunes** (every title, with sorting and filters) and **Folders** (the folders
 as they are on disk), besides artists and albums, and each tune can be downloaded as its original
@@ -51,11 +65,13 @@ libsidplayfp, FluidSynth with the FluidR3 GM soundfont, and ffmpeg.
 
 ## Users, rights and sign-in
 
-- The config file's `[[user]]` blocks are the way in the first time. Admins add everyone else on
-  **Admin → Users**, with rights: download original files, download rendered audio, make public
-  playlists, and admin (folders, scans, users).
-- `[sso]` in the config lets people sign in through authentik or any OpenID Connect provider; an
-  account is made on first sign-in, and an `admin_group` can decide who's an admin.
+- The first admin is made in the web player the first time it's opened (see above). Admins add
+  everyone else on **Admin → Users**, with rights: download original files, download rendered
+  audio, make public playlists, and admin (folders, scans, users, settings). Config-file
+  `[[user]]` blocks and `CHIPSERVER_USER`/`CHIPSERVER_PASSWORD` still work, e.g. for Docker.
+- **Admin → Settings → Single sign-on** (or `[sso]` in the config) lets people sign in through
+  authentik or any OpenID Connect provider; an account is made on first sign-in, and an admin
+  group can decide who's an admin. The page shows the redirect URI to give the provider.
 - Each user can make **app passwords** on their Account page for Subsonic apps (Feishin, SOFA King,
   Tempus…), which can't do SSO. Apps signed in with one are read-only: browse, play, download as far
   as the user may, count plays; no playlist, star or admin changes.

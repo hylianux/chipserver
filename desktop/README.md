@@ -10,7 +10,7 @@ music on this computer.
 - **This computer**: the app runs the bundled server (`src-tauri/resources/chipserver/`, made by
   `build-sidecar.sh` with PyInstaller) on 127.0.0.1, with its config and catalog in the app's data
   folder (`~/.local/share/io.github.hylianux.chipserver/` on Linux) and the same port each time.
-  It runs in open mode (no sign-in), so anyone on this computer can use it. Add folders under
+  The first time, it asks you to create its admin account, like any new chipserver. Add folders under
   Admin → Music folders. It stops when the app quits.
 
 ## Packages (Linux)

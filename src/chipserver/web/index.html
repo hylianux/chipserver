@@ -19,6 +19,23 @@
   </form>
 </div>
 
+<div id="setup" class="login" hidden>
+  <form id="setup-form" class="login-box">
+    <h1>Welcome to chipserver</h1>
+    <p class="login-note">This server has no admin yet. Choose the admin's user name and password: the admin adds
+      music folders, makes accounts for other people and changes the settings.</p>
+    <label>User name <input name="name" autocomplete="username" required maxlength="64"></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+    <label>Password again <input name="confirm" type="password" autocomplete="new-password" required minlength="8"></label>
+    <label id="setup-code-label" hidden>Setup code
+      <input name="code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+      <span class="login-note">You're not on the server's own computer, so you need the code the server printed
+        when it started (in its terminal or log).</span></label>
+    <p class="login-error" id="setup-error" role="alert"></p>
+    <button type="submit">Create the admin account</button>
+  </form>
+</div>
+
 <div id="app" class="app" hidden>
   <header class="top">
     <a href="#/" class="brand">chipserver</a>

@@ -10,7 +10,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from ..config import Config
-from . import accounts, library, web
+from . import accounts, admin_settings, library, web
 from .subsonic import Api, make_endpoint
 
 
@@ -18,7 +18,7 @@ def create_app(cfg: Config) -> Starlette:
     api = Api(cfg)
     sessions = web.Sessions(cfg, api.users)
     endpoint = make_endpoint(api, sessions)
-    login, logout, me, play = web.routes(sessions, api)
+    login, logout, me, play, setup = web.routes(sessions, api)
 
     async def home(request):
         return FileResponse(web.STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -28,10 +28,12 @@ def create_app(cfg: Config) -> Starlette:
             Route("/rest/{method}", endpoint, methods=["GET", "POST", "HEAD"]),
             Route("/web/login", login, methods=["POST"]),
             Route("/web/logout", logout, methods=["POST"]),
+            Route("/web/setup", setup, methods=["POST"]),
             Route("/web/me", me),
             Route("/web/play/{id}", play),
             *library.routes(api, sessions),
             *accounts.routes(api, sessions),
+            *admin_settings.routes(api, sessions),
             Mount("/static", StaticFiles(directory=web.STATIC), name="static"),
             Route("/", home),
         ],
@@ -41,4 +43,5 @@ def create_app(cfg: Config) -> Starlette:
                                allow_headers=["*"], expose_headers=["Content-Length", "Content-Range", "X-Content-Duration"])],
     )
     app.state.api = api
+    app.state.sessions = sessions
     return app

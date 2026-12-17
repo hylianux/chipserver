@@ -109,6 +109,31 @@ $("#login-form").addEventListener("submit", async (e) => {
   start();
 });
 
+// ---- first run: create the admin ----------------------------------------------------------
+
+function showSetup() {
+  $("#app").hidden = true;
+  $("#login").hidden = true;
+  $("#setup").hidden = false;
+  $("#setup-code-label").hidden = !me.setup_needs_code;
+  $("#setup-form [name=code]").required = !!me.setup_needs_code;
+  $("#setup-form [name=name]").focus();
+}
+
+$("#setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  if (f.password !== f.confirm) { $("#setup-error").textContent = "The passwords don't match"; return; }
+  const r = await fetch("web/setup", { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $("#setup-error").textContent = d.error || `Setup failed (HTTP ${r.status})`; return; }
+  e.target.reset();
+  $("#setup").hidden = true;
+  location.hash = "#/admin/library";      // next: add music
+  start();
+});
+
 $("#logout").addEventListener("click", async () => {
   await fetch("web/logout", { method: "POST", credentials: "same-origin" });
   showLogin();
@@ -452,7 +477,101 @@ const pages = {
   },
 
   admin(tab = "library") {
-    return tab === "users" ? pages.users() : pages.library();
+    return tab === "users" ? pages.users() : tab === "settings" ? pages.settings() : pages.library();
+  },
+
+  async settings() {
+    if (!me.admin) return h("p", { class: "empty" }, "Only admins can change settings.");
+    const view = h("div", { class: "library" }, adminTabs("settings"));
+    const d = await webJson("admin/settings");
+    const s = d.settings, locked = new Set(d.locked);
+    const lockNote = (key) => locked.has(key) ? h("span", { class: "locked" }, ` (set in the config file)`) : null;
+    const input = (attrs) => h("input", attrs);
+    const f = {
+      open: input({ type: "checkbox", checked: s.open }),
+      stream_format: h("select", {}, ["opus", "mp3", "flac", "wav"].map((x) => h("option", { value: x, selected: x === s.stream_format },
+        { opus: "Opus (small, best quality for the size)", mp3: "MP3 (plays everywhere)", flac: "FLAC (lossless, large)", wav: "WAV (uncompressed)" }[x]))),
+      stream_bitrate: input({ type: "number", min: 32, max: 512, step: 8, value: s.stream_bitrate }),
+      prefer: Object.fromEntries(["gme", "sid", "hvl", "sc68", "midi"].map((k) => [k, input({ type: "checkbox", checked: s.prefer_recordings.includes(k) })])),
+      soundfont: input({ type: "text", value: s.soundfont, placeholder: "the first one found in /usr/share", spellcheck: false }),
+      max_renders: input({ type: "number", min: 1, max: 64, value: s.max_renders }),
+      cache_max_mb: input({ type: "number", min: 100, step: 100, value: s.cache_max_mb }),
+      scan_threads: input({ type: "number", min: 1, max: 128, value: s.scan_threads }),
+    };
+    const sso = s.sso;
+    const g = {
+      enabled: input({ type: "checkbox", checked: sso.enabled }),
+      name: input({ type: "text", value: sso.name, maxlength: 40 }),
+      issuer: input({ type: "text", value: sso.issuer, placeholder: "https://auth.example.com/application/o/chipserver/", spellcheck: false }),
+      client_id: input({ type: "text", value: sso.client_id, spellcheck: false, autocomplete: "off" }),
+      client_secret: input({ type: "password", value: "", autocomplete: "new-password",
+        placeholder: sso.client_secret_set ? "saved (leave empty to keep it)" : "" }),
+      admin_group: input({ type: "text", value: sso.admin_group, placeholder: "e.g. chipserver admins" }),
+      create_users: input({ type: "checkbox", checked: sso.create_users }),
+      local_login: input({ type: "checkbox", checked: sso.local_login }),
+      public_url: input({ type: "text", value: sso.public_url, placeholder: "only if the server can't tell its own address", spellcheck: false }),
+    };
+    const ssoFields = h("div", { class: "settings", hidden: !sso.enabled },
+      h("label", {}, "Button says", h("span", {}, "Sign in with ", g.name)),
+      h("label", {}, "Issuer", g.issuer),
+      h("p", { class: "help" }, "In authentik: Applications → Providers → your OAuth2/OpenID provider → “OpenID Configuration Issuer”."),
+      h("label", {}, "Client ID", g.client_id), h("label", {}, "Client secret", g.client_secret),
+      h("p", { class: "help" }, `Redirect URI to enter in the provider: ${location.origin}${location.pathname.replace(/[^/]*$/, "")}web/sso/callback`),
+      h("label", {}, "Admin group", g.admin_group),
+      h("label", { class: "check" }, g.create_users, " Give people an account here the first time they sign in"),
+      h("label", { class: "check" }, g.local_login, " Accounts made here may still sign in with a password"),
+      h("label", {}, "Public address", g.public_url));
+    g.enabled.addEventListener("change", () => { ssoFields.hidden = !g.enabled.checked; });
+    const fs = (key, legend, ...kids) => h("fieldset", { disabled: locked.has(key) }, h("legend", {}, legend, lockNote(key)), ...kids);
+    const PREFER = { gme: "NES, SNES, Game Boy, Atari… (gme)", sid: "C64 SID", hvl: "AHX / HivelyTracker", sc68: "Atari ST / Amiga SC68", midi: "MIDI" };
+    const msg = h("span", { class: "sub", role: "status" });
+    const form = h("form", { class: "settings", onsubmit: async (e) => {
+      e.preventDefault();
+      const body = {
+        open: f.open.checked, stream_format: f.stream_format.value, stream_bitrate: +f.stream_bitrate.value,
+        prefer_recordings: Object.entries(f.prefer).filter(([, b]) => b.checked).map(([k]) => k),
+        soundfont: f.soundfont.value, max_renders: +f.max_renders.value, cache_max_mb: +f.cache_max_mb.value,
+        scan_threads: +f.scan_threads.value,
+        sso: { enabled: g.enabled.checked, name: g.name.value, issuer: g.issuer.value, client_id: g.client_id.value,
+          client_secret: g.client_secret.value, admin_group: g.admin_group.value, create_users: g.create_users.checked,
+          local_login: g.local_login.checked, public_url: g.public_url.value },
+      };
+      for (const k of locked) delete body[k];
+      if (locked.has("prefer_recordings")) delete body.prefer_recordings;
+      try {
+        await webJson("admin/settings", {}, body);
+        g.client_secret.value = "";
+        msg.textContent = "Saved. The changes are already in effect.";
+        toast("Settings saved");
+        const r = await fetch("web/me", { credentials: "same-origin" });
+        if (r.ok) me = await r.json();
+      } catch (err) { msg.textContent = ""; toast(err.message); }
+    } },
+      fs("open", "Signing in",
+        h("label", { class: "check" }, f.open, " Open mode: no sign-in; anyone who can reach this server can use it, as an admin"),
+        h("p", { class: "help" }, "Only for a server that nobody else can reach. Leave it off on a network.")),
+      fs("stream_format", "Streaming",
+        h("label", {}, "Format", f.stream_format),
+        h("label", {}, "Bitrate (kbit/s)", f.stream_bitrate),
+        h("p", { class: "help" }, "For tunes the server plays for the client. Opus and MP3 use the bitrate; FLAC and WAV don't. Apps can ask for something else.")),
+      fs("prefer_recordings", "Recordings or emulation",
+        h("p", { class: "help" }, "When a folder of recordings has the same tune, play the recording instead of emulating it for:"),
+        ...Object.entries(f.prefer).map(([k, b]) => h("label", { class: "check" }, b, " ", PREFER[k]))),
+      fs("soundfont", "MIDI", h("label", {}, "Soundfont", f.soundfont)),
+      fs("max_renders", "Rendering",
+        h("label", {}, "Renders at once", f.max_renders),
+        h("label", {}, "Cache size (MB)", f.cache_max_mb),
+        h("p", { class: "help" }, `Rendered tunes are kept in ${d.data_dir}/cache, oldest removed first.`)),
+      fs("scan_threads", "Scanning", h("label", {}, "Files read at once", f.scan_threads),
+        h("p", { class: "help" }, "More is faster on network folders; fewer is gentler on a slow disk.")),
+      fs("sso", "Single sign-on (authentik, Keycloak, …)",
+        h("label", { class: "check" }, g.enabled, " Let people sign in with an OpenID Connect provider"), ssoFields),
+      h("p", { class: "help" }, d.config_file
+        ? `Settings marked “set in the config file” come from ${d.config_file}; change them there and restart. Everything else is saved in ${d.data_dir}/settings.json.`
+        : `Saved in ${d.data_dir}/settings.json. A config file is optional; whatever it sets takes priority over this page.`),
+      h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, "Save settings"), msg));
+    view.append(form);
+    return view;
   },
 
   async library() {
@@ -631,7 +750,8 @@ const pages = {
             } }, "Delete") : null]))))));
       ssoNote.replaceChildren(d.sso
         ? `Single sign-on: ${d.sso.name}. ${d.sso.create_users ? "People who sign in there get an account here automatically" : "Only people who already have an account here can sign in"}${d.sso.admin_group ? `; members of “${d.sso.admin_group}” are admins` : ""}. They use app passwords for Subsonic apps.`
-        : "Single sign-on isn't set up. Add an [sso] section to the config file to let people sign in with authentik or another OpenID Connect provider.");
+        : h("span", {}, "Single sign-on isn't set up. ", h("a", { href: "#/admin/settings" }, "Set it up in Settings"),
+          " to let people sign in with authentik or another OpenID Connect provider."));
     }
     const ssoNote = h("p", { class: "sub" });
     const name = h("input", { type: "text", required: true, autocomplete: "off" });
@@ -718,7 +838,8 @@ const pages = {
 function adminTabs(on) {
   return h("div", {}, h("h1", {}, "Admin"), h("nav", { class: "letters" },
     h("a", { href: "#/admin/library", class: on === "library" ? "on" : "" }, "Music folders"),
-    h("a", { href: "#/admin/users", class: on === "users" ? "on" : "" }, "Users")));
+    h("a", { href: "#/admin/users", class: on === "users" ? "on" : "" }, "Users"),
+    h("a", { href: "#/admin/settings", class: on === "settings" ? "on" : "" }, "Settings")));
 }
 
 function shuffle(a) {
@@ -1083,7 +1204,9 @@ window.chipserver = { player, mods, api, big };
 async function start() {
   const r = await fetch("web/me", { credentials: "same-origin" });
   me = r.ok ? await r.json() : { user: null };
+  if (me.setup) { showSetup(); return; }
   if (!me.user) { showLogin(); return; }
+  $("#setup").hidden = true;
   $("#nav-admin").hidden = !me.admin;
   $("#login").hidden = true;
   $("#app").hidden = false;

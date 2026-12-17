@@ -42,27 +42,6 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-fn toml_str(p: &Path) -> String {
-    // TOML basic string: backslashes and quotes escaped (Windows paths)
-    format!("\"{}\"", p.display().to_string().replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// The local server's config: written once, then left alone so it can be edited by hand.
-fn ensure_config(data: &Path) -> std::io::Result<PathBuf> {
-    let cfg = data.join("chipserver.toml");
-    if !cfg.exists() {
-        // no helper paths: the bundled server finds its helpers next to itself
-        let text = format!(
-            "# chipserver run by the desktop app, for music on this computer.\n\
-             # Listens on 127.0.0.1 only; with open = true anyone on this computer may use it.\n\
-             data_dir = {}\n\n[server]\nopen = true\n",
-            toml_str(&data.join("data"))
-        );
-        fs::write(&cfg, text)?;
-    }
-    Ok(cfg)
-}
-
 fn log_tail(path: &Path) -> String {
     let mut f = match fs::File::open(path) {
         Ok(f) => f,
@@ -88,7 +67,9 @@ fn start(app: &AppHandle) -> Result<String, String> {
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data).map_err(|e| format!("can't make {}: {e}", data.display()))?;
     let (exe, _) = server_binary(app);
-    let cfg = ensure_config(&data).map_err(|e| e.to_string())?;
+    // no config file needed: the first run asks for an admin, and settings are made in the web
+    // player. A chipserver.toml put here by hand is still read.
+    let cfg = data.join("chipserver.toml");
     // the same port as last time when it's free: the web player keeps its settings per address
     let port_file = data.join("port");
     let port = fs::read_to_string(&port_file).ok().and_then(|s| s.trim().parse::<u16>().ok())
@@ -115,6 +96,7 @@ fn start(app: &AppHandle) -> Result<String, String> {
         .arg("-c")
         .arg(&cfg)
         .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+        .env("CHIPSERVER_DATA", data.join("data"))
         .env("CHIPSERVER_EXIT_WITH_PARENT", "1")      // and stop if the app dies without stopping us
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)

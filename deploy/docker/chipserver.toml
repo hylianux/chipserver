@@ -8,10 +8,9 @@ stream_format = "opus"   # what `stream` sends when the client doesn't ask: opus
 stream_bitrate = 192     # kbit/s
 # open = true            # accept any user name and password (trusted LAN only)
 
-# Subsonic clients sign in with these. The password is stored in plain text because Subsonic's
-# token login (md5(password + salt)) needs it; use one you don't use anywhere else.
-# CHIPSERVER_USER / CHIPSERVER_PASSWORD in the environment add one more (handy for Docker).
-# Users: set CHIPSERVER_USER / CHIPSERVER_PASSWORD in .env, or add [[user]] blocks here:
+# Users: none needed. The first visit to the web player asks you to create the admin (the setup
+# code is in `docker compose logs chipserver`). Optionally CHIPSERVER_USER / CHIPSERVER_PASSWORD
+# in .env, or [[user]] blocks here (plain-text passwords: Subsonic's token login needs them):
 # [[user]]
 # name = "admin"
 # password = "change-me"

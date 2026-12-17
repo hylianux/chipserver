@@ -179,8 +179,9 @@ A "Playing" page shows the current tune large with its controls; the player bar 
 
 - `/rest/<method>` and `/rest/<method>.view`, GET or url-encoded POST; JSON (`f=json`), JSONP or
   XML (the default). Token (`t`+`s`), plain or `enc:` password; API keys answer error 42.
-- Users come from `[[user]]` in the config, or `CHIPSERVER_USER`/`CHIPSERVER_PASSWORD`;
-  `open = true` accepts anyone (trusted LAN only).
+- Users: made in the web player (the first admin on first run, the rest on Admin → Users), plus
+  any `[[user]]` in the config or `CHIPSERVER_USER`/`CHIPSERVER_PASSWORD`; open mode accepts
+  anyone (trusted LAN only).
 - Music folders = the non-render sources, numbered from 1 in config order.
 - Genres: "Keygen Music", "Game Music" (Freedoom), and "Tracker: XM/IT/MOD/…", so the format
   works as a filter.
@@ -206,8 +207,9 @@ report goes to `data/format-sampler.md`. A quick way to hear that every format p
 
 - Deployment: both a Docker image and a bare-metal/LXC install (decided 2026-12-13; see
   `deploy/README.md`). Which host runs it, and the read-only mount paths there, are still open.
-- Auth: users in the config with plain-text passwords (Subsonic's token login needs them), or
-  `open = true` on a trusted LAN. Built, both options; pick per deployment.
+- Auth: decided 2026-12-17: no admin in the config by default. First run asks for the admin in
+  the web player (setup code needed from other computers); settings live in the web player too
+  (`data/settings.json`), with the config file optional and winning where it sets something.
 - MIDI soundfont: FluidR3 GM for now (Debian's fluid-soundfont-gm, 140 MB).
 - Optional later: The Mod Archive lookup by MD5 (needs an API key the user registers).
 

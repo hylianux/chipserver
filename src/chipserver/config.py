@@ -1,4 +1,5 @@
-"""Configuration: a TOML file naming the read-only source folders and the data folder.
+"""Configuration: an optional TOML file. Without one the server keeps everything in ./data (or
+$CHIPSERVER_DATA), and the admin, music folders and settings are all set in the web player.
 
     data_dir = "./data"
 
@@ -85,6 +86,8 @@ class Config:
     sc68pcm: str | None = None         # SC68: path to the sc68pcm helper (same default)
     depack: str | None = None          # packed/LHA modules: path to the depack helper (same default)
     sso: "SSO | None" = None           # [sso]: sign in through an OpenID Connect provider (authentik, …)
+    config_path: Path | None = None    # the config file, if there is one
+    locked: set = field(default_factory=set)   # settings the config file sets (read-only in the web player)
 
     @property
     def db_path(self) -> Path:
@@ -95,8 +98,15 @@ class Config:
 
 
 def load(path: str | os.PathLike | None = None) -> Config:
-    path = Path(path or os.environ.get("CHIPSERVER_CONFIG", "chipserver.toml"))
-    raw = tomllib.loads(path.read_text())
+    explicit = path or os.environ.get("CHIPSERVER_CONFIG")
+    path = Path(explicit or "chipserver.toml")
+    if path.exists():
+        raw = tomllib.loads(path.read_text())
+    else:
+        raw = {}                       # no config file: defaults, plus what's set in the web player
+        if explicit:
+            import logging
+            logging.getLogger("chipserver").info("no config file at %s: using the defaults", path)
     base = path.parent
     data_dir = Path(os.environ.get("CHIPSERVER_DATA") or raw.get("data_dir", "data"))
     if not data_dir.is_absolute():
@@ -137,6 +147,10 @@ def load(path: str | os.PathLike | None = None) -> Config:
     names = [s.name for s in cfg.sources]
     if len(set(names)) != len(names):
         raise ValueError("source names must be unique")
+    cfg.config_path = path.resolve() if path.exists() else None
+    from . import settings
+    cfg.locked = settings.locked(raw)
+    settings.apply(cfg, settings.read(cfg), skip=cfg.locked)
     load_web_sources(cfg)
     return cfg
 

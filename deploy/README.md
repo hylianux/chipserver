@@ -26,6 +26,7 @@ docker compose build
 docker compose run --rm chipserver scan     # first scan; later ones only read changed files
 docker compose run --rm chipserver sampler  # optional: a "Format sampler" playlist to test every format
 docker compose up -d                        # serve on port 4533
+docker compose logs chipserver | grep "setup code"   # then open http://<host>:4533 and create the admin
 ```
 
 - `chipserver.toml` next to `compose.yaml` is the in-container config; source paths there are
@@ -46,9 +47,12 @@ sudo ./deploy/install.sh          # installs packages, /opt/chipserver, user "ch
 sudoedit /etc/chipserver/chipserver.toml      # set the source paths
 sudo systemctl start chipserver-scan          # first scan (journalctl -fu chipserver-scan)
 sudo -u chipserver CHIPSERVER_CONFIG=/etc/chipserver/chipserver.toml chipserver sampler   # optional
-sudoedit /etc/chipserver/chipserver.toml      # add a [[user]] for your Subsonic clients
 sudo systemctl enable --now chipserver        # the server, port 4533
+journalctl -u chipserver | grep "setup code"  # then open http://<host>:4533 and create the admin
 ```
+
+The first visit to the web player asks for the admin's user name and password, plus that setup
+code when you're not on the server itself.
 
 - Upgrade: `git pull && sudo ./deploy/install.sh`. Config and catalog are kept.
 - `chipserver-scan.timer` rescans nightly at about 04:30.

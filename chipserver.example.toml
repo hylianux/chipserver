@@ -1,4 +1,6 @@
-# Copy to chipserver.toml (or point CHIPSERVER_CONFIG at it). Sources are only ever read.
+# Optional. Everything here can also be set in the web player (Admin → Settings and Music folders);
+# what this file sets wins there and shows as "set in the config file". Copy to chipserver.toml
+# (or point CHIPSERVER_CONFIG at it) and keep only what you want fixed. Sources are only ever read.
 data_dir = "./data"      # catalog.db and (later) the render cache
 scan_threads = 16        # parallel reads; NFS likes 16
 
@@ -8,17 +10,16 @@ stream_format = "opus"   # what `stream` sends when the client doesn't ask: opus
 stream_bitrate = 192     # kbit/s
 # open = true            # accept any user name and password (trusted LAN only)
 
-# Subsonic clients sign in with these. The password is stored in plain text because Subsonic's
-# token login (md5(password + salt)) needs it; use one you don't use anywhere else.
-# CHIPSERVER_USER / CHIPSERVER_PASSWORD in the environment add one more (handy for Docker).
-# These config-file users are how you get in the first time; add everyone else on the web
-# player's Admin → Users page (or let them sign in through SSO below).
-[[user]]
-name = "admin"
-password = "change-me"
-admin = true
+# Accounts: none needed here. The first time the web player is opened it asks you to create the
+# admin, and admins add everyone else on Admin → Users. Config-file users still work (handy for
+# Docker, as do CHIPSERVER_USER / CHIPSERVER_PASSWORD). Their passwords are stored in plain text
+# because Subsonic's token login (md5(password + salt)) needs it.
+# [[user]]
+# name = "admin"
+# password = "change-me"
+# admin = true
 
-# Sign in through an OpenID Connect provider (authentik, Keycloak, …). In authentik: create an
+# Sign in through an OpenID Connect provider (authentik, Keycloak, …), also in Admin → Settings. In authentik: create an
 # OAuth2/OpenID provider (confidential client, redirect URI https://<this server>/web/sso/callback,
 # scopes openid, profile, email) and an application for it; its "OpenID Configuration Issuer" is
 # the issuer below. SSO users make app passwords for Subsonic apps on their Account page.

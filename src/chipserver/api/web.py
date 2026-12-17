@@ -10,8 +10,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 import secrets
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -20,6 +22,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from ..config import Config
+
+log = logging.getLogger("chipserver")
 
 COOKIE = "chipserver_session"
 LIFETIME = 30 * 24 * 3600
@@ -37,6 +41,34 @@ class Sessions:
             with os.fdopen(fd, "w") as f:
                 f.write(secrets.token_hex(32))
         self.secret = path.read_text().strip().encode()
+        self.setup_lock = threading.Lock()
+        self._setup_code: str | None = None
+        if self.needs_setup():
+            self.setup_code        # logs it
+
+    # ---- first run ----------------------------------------------------------------------
+
+    def needs_setup(self) -> bool:
+        """No admin yet (and not open mode): the web player asks for one."""
+        return not self.cfg.open and not self.users.any_admin()
+
+    @property
+    def setup_code(self) -> str:
+        """Needed to create the first admin from another computer, so whoever finds a fresh server
+        on the network first can't take it over. Printed where the server's output goes."""
+        if self._setup_code is None:
+            self._setup_code = "-".join(secrets.token_hex(2).upper() for _ in range(3))
+            log.warning("First run: open the web player and create the admin account. On this computer "
+                        "no code is needed; from another one, the setup code is %s", self._setup_code)
+        return self._setup_code
+
+    @staticmethod
+    def is_local(request: Request) -> bool:
+        """From this computer, and not through a reverse proxy (which would also look local)."""
+        h = request.headers
+        if any(k in h for k in ("x-forwarded-for", "forwarded", "x-real-ip")):
+            return False
+        return bool(request.client) and request.client.host in ("127.0.0.1", "::1", "localhost")
 
     def _sig(self, user: str, expires: int) -> str:
         # the account's session key (its password, for config users) is part of the signature, so
@@ -88,10 +120,39 @@ def routes(sessions: Sessions, api=None):
         sso = sessions.cfg.sso
         if sso and not sso.local_login and sessions.users.get(name).origin == "web":
             return JSONResponse({"error": f"Sign in with {sso.name}"}, status_code=403)
+        return signed_in(request, name)
+
+    def signed_in(request: Request, name: str) -> Response:
         r = JSONResponse({"user": name})
         r.set_cookie(COOKIE, sessions.make(name), max_age=LIFETIME, httponly=True, samesite="strict",
                      secure=request.url.scheme == "https", path="/")
         return r
+
+    async def setup(request: Request) -> Response:
+        """First run: create the admin account (no admin yet, and not open mode)."""
+        from ..users import UserError
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "Send JSON"}, status_code=400)
+        with sessions.setup_lock:
+            if not sessions.needs_setup():
+                return JSONResponse({"error": "This server is already set up. Sign in instead."}, status_code=409)
+            if not sessions.is_local(request):
+                code = str(body.get("code") or "").strip().upper().replace(" ", "")
+                if not hmac.compare_digest(code.encode(), sessions.setup_code.encode()):
+                    await asyncio.sleep(1)
+                    return JSONResponse({"error": "That setup code isn't right. It's in the server's output "
+                                                  "(the terminal or log where it was started)."}, status_code=403)
+            if body.get("password") != body.get("confirm", body.get("password")):
+                return JSONResponse({"error": "The passwords don't match"}, status_code=400)
+            try:
+                sessions.users.create(body.get("name"), body.get("password") or "", admin=True)
+            except UserError as e:
+                return JSONResponse({"error": str(e)}, status_code=400)
+            sessions._setup_code = None
+        log.info("first run: admin account %s created", body.get("name"))
+        return signed_in(request, body["name"].strip())
 
     async def logout(request: Request) -> Response:
         r = JSONResponse({})
@@ -103,6 +164,9 @@ def routes(sessions: Sessions, api=None):
         sso = sessions.cfg.sso
         login = {"sso_provider": {"name": sso.name} if sso else None, "local_login": not sso or sso.local_login}
         if not user:
+            if sessions.needs_setup():
+                return JSONResponse({"user": None, "open": False, "setup": True,
+                                     "setup_needs_code": not sessions.is_local(request), **login})
             return JSONResponse({"user": None, "open": sessions.cfg.open, **login})
         return JSONResponse({"user": str(user), "open": sessions.cfg.open, **login, **user.account.public()})
 
@@ -126,4 +190,4 @@ def routes(sessions: Sessions, api=None):
                                  "size": os.path.getsize(path)})
         return JSONResponse({"engine": "server"})
 
-    return login, logout, me, play
+    return login, logout, me, play, setup

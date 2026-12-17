@@ -161,13 +161,13 @@ def routes(api, sessions) -> list:
     discovery_cache: dict = {}
 
     def discovery() -> dict:
-        hit = discovery_cache.get("doc")
+        hit = discovery_cache.get(cfg.sso.issuer)      # by issuer: it can change in Settings
         if hit and hit[0] > time.time():
             return hit[1]
         url = urllib.parse.urljoin(cfg.sso.issuer, ".well-known/openid-configuration")
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=10) as r:
             doc = json.load(r)
-        discovery_cache["doc"] = (time.time() + 3600, doc)
+        discovery_cache[cfg.sso.issuer] = (time.time() + 3600, doc)
         return doc
 
     def redirect_uri(request: Request) -> str:
