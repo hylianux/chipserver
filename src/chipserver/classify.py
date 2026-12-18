@@ -27,14 +27,14 @@ from .config import Config
 DEFAULT_DURATION = 180.0
 LOOP_CAP, LOOP_PLAY = 600.0, 300.0   # see "looping tune" below
 # bump when build() sorts things differently: the server re-sorts an older catalog on start
-VERSION = "2"
+VERSION = "3"
 MIN_ALBUM = 3              # an artist's own album needs at least this many tunes
 ALBUM_CHUNK = 250          # unknown-artist buckets are split into albums of about this size
 UNKNOWN_ARTIST = "Unknown Artist"
 
 # How each decoder will play (milestone 3); 'render' = only via a matching recording.
 PLAYBACK = {"openmpt": "openmpt", "gme": "gme", "sid": "sid", "midi": "midi", "hvl": "hvl", "sc68": "sc68",
-            "xmp": "xmp", "audio": "direct"}
+            "xmp": "xmp", "audio": "direct", "adplug": "adplug", "asap": "asap", "v2m": "v2m", "uade": "uade"}
 
 _TAG_RE = re.compile(r"\s+(kg|keygen|crk|crack|trn|trainer|intro|patch|installer|loader|dox|unp|cr)\.?$", re.I)
 
@@ -256,13 +256,13 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         if not (0 < dur < 4 * 3600):   # libopenmpt reports inf for some endless loops
             dur = 0.0
         known = dur > 0
-        if not f["duration"] and playback in ("gme", "sid", "hvl", "sc68", "xmp") and dur > LOOP_CAP:
+        if not f["duration"] and playback in ("gme", "sid", "hvl", "sc68", "xmp", "adplug", "asap", "v2m", "uade") and dur > LOOP_CAP:
             # a looping tune whose only length is a long recording (Winamp left running):
             # emulate a few minutes and fade out instead
             dur, known = LOOP_PLAY, False
         fmt = (f["ext"] or f["format"] or "").lower()
         fkey = systems.format_key(f["ext"], f["format"])
-        genre = systems.system_of(fkey)
+        genre = systems.system_of(fkey, f["decoder"])
         rows.append(dict(
             id=stable_id(f["source"], f["relpath"], f["start_subsong"]), file_id=f["id"],
             subsong=f["start_subsong"], source=f["source"], title=title[:200], artist=artist,

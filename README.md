@@ -50,7 +50,8 @@ file or rendered to Opus, MP3, FLAC or WAV.
 
 ## Third-party code in this repository
 
-Bundled unmodified, each with its licence and a README naming the exact source and version:
+Bundled unmodified (or trimmed, as each `VENDORED.md` says), each with its licence and the exact
+source and version:
 
 | where | what | licence |
 |---|---|---|
@@ -58,6 +59,10 @@ Bundled unmodified, each with its licence and a README naming the exact source a
 | `native/ancient/` | ancient 2.3.0 by Teemu Suutari, decompressors for Amiga and other packers (XPK, PowerPacker, …); used by `native/depack` | BSD-2-Clause (its bzip2 part: `LICENSE.bzip2`) |
 | `native/lhasa/` | lhasa 0.6.0 by Simon Howard, LHA/LZH archive reader (library only); used by `native/depack` | ISC |
 | `native/hivelytracker/` | HivelyTracker replayer by Pete Gordon; used by `native/hvlpcm` | BSD-3-Clause |
+| `native/adplug/`, `native/libbinio/` | AdPlug and libbinio by Simon Peter and contributors, AdLib / OPL FM players with the Nuked OPL3 emulator; used by `native/adlibpcm` | LGPL-2.1-or-later |
+| `native/asap/` | ASAP 8.0.1 by Piotr Fusik, Atari 8-bit POKEY music player; used by `native/asappcm` | GPL-2.0-or-later |
+| `native/v2redux/` | V2 Redux, a portable port of Farbrausch's V2 synthesizer (by Tammo "kb" Hinrichs); used by `native/v2mpcm` | CC0-1.0 |
+| `native/uade/`, `native/bencodetools/`, `native/libzakalwe/` | UADE 3 by Heikki Orsila and contributors, which runs Amiga replayers in an emulated Amiga, with its two small libraries; used by `native/uadepcm` and `native/uadecore` | UADE GPL-2.0-or-later (sound core LGPL-2.1+; the Amiga players under their authors' terms); the libraries BSD-2-Clause |
 | `src/chipserver/web/vendor/libopenmpt/` | libopenmpt 0.8.10 WebAssembly build by the OpenMPT developers; used by the web player | BSD-3-Clause (bundled parts: see its `licenses/`) |
 
 At run time the server also uses system libraries it doesn't bundle: libopenmpt, libgme, libxmp,

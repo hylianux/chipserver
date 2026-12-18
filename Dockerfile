@@ -3,13 +3,15 @@
 # fluidsynth with the FluidR3 GM soundfont.
 
 # --- the native helpers: sidpcm (SID, libsidplayfp), hvlpcm (AHX/HVL, bundled replayer),
-#     sc68pcm (SC68, bundled libsc68, GPL-3) and depack (packed/LHA modules, bundled ancient + lhasa) ---
+#     sc68pcm (SC68, bundled libsc68, GPL-3), depack (packed/LHA modules, bundled ancient + lhasa),
+#     adlibpcm (AdLib FM, bundled AdPlug), asappcm (Atari 8-bit, bundled ASAP), v2mpcm (Farbrausch
+#     V2, bundled V2 Redux) and uadepcm + uadecore (Amiga replayers, bundled UADE) ---
 FROM debian:trixie-slim AS native
 RUN apt-get update \
  && apt-get install -y --no-install-recommends g++ make pkg-config libsidplayfp-dev zlib1g-dev \
  && rm -rf /var/lib/apt/lists/*
 COPY native /src/native
-RUN make -C /src/native -j"$(nproc)" sidpcm hvlpcm sc68pcm depack
+RUN make -C /src/native -j"$(nproc)" all
 
 # --- the server ---
 FROM debian:trixie-slim
@@ -24,13 +26,22 @@ RUN apt-get update \
       python3 python3-venv ca-certificates \
       ffmpeg libopenmpt0t64 libgme0 libxmp4 libsidplayfp6 fluidsynth fluid-soundfont-gm \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=native /src/native/sidpcm /src/native/hvlpcm /src/native/sc68pcm /src/native/depack /usr/local/bin/
+COPY --from=native /src/native/sidpcm /src/native/hvlpcm /src/native/sc68pcm /src/native/depack \
+     /src/native/adlibpcm /src/native/asappcm /src/native/v2mpcm /src/native/uadepcm /src/native/uadecore /usr/local/bin/
+COPY --from=native /src/native/uade-data /usr/local/share/chipserver/uade
 # licence texts: the project's, and those of the bundled code compiled into the helpers above
 COPY LICENSE /usr/share/doc/chipserver/LICENSE
 COPY --from=native /src/native/sc68/COPYING /src/native/sc68/AUTHORS /src/native/sc68/README.md /usr/share/doc/chipserver/sc68/
 COPY --from=native /src/native/ancient/LICENSE /src/native/ancient/LICENSE.bzip2 /src/native/ancient/VENDORED.md /usr/share/doc/chipserver/ancient/
 COPY --from=native /src/native/lhasa/COPYING.md /src/native/lhasa/VENDORED.md /usr/share/doc/chipserver/lhasa/
 COPY --from=native /src/native/hivelytracker/LICENSE /src/native/hivelytracker/README.md /usr/share/doc/chipserver/hivelytracker/
+COPY --from=native /src/native/adplug/COPYING /src/native/adplug/README /usr/share/doc/chipserver/adplug/
+COPY --from=native /src/native/libbinio/COPYING /usr/share/doc/chipserver/libbinio/
+COPY --from=native /src/native/asap/COPYING /src/native/asap/README.md /usr/share/doc/chipserver/asap/
+COPY --from=native /src/native/v2redux/LICENSE /src/native/v2redux/README.md /usr/share/doc/chipserver/v2redux/
+COPY --from=native /src/native/uade/COPYING /src/native/uade/COPYING.GPL /src/native/uade/COPYING.LGPL /usr/share/doc/chipserver/uade/
+COPY --from=native /src/native/bencodetools/LICENSE /usr/share/doc/chipserver/bencodetools/
+COPY --from=native /src/native/libzakalwe/COPYING /usr/share/doc/chipserver/libzakalwe/
 
 WORKDIR /opt/chipserver
 COPY pyproject.toml README.md LICENSE ./

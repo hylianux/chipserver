@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 
+from . import tools
 from .decoders.gme import EXTENSIONS as GME_EXTS
 from .unwrap import MUSIC_EXTS
 
@@ -17,19 +18,17 @@ AMIGA = {"bp": "SoundMon", "bp3": "SoundMon 3", "bss": "BeathovenSynthesizer", "
          "jam": "JamCracker", "mdat": "TFMX", "tfx": "TFMX", "rh": "Rob Hubbard", "sm": "SoundMon",
          "dm": "Delta Music", "dm2": "Delta Music 2", "sa": "Sonic Arranger", "ss": "SpeedySystem"}
 # reason key -> (headline, explanation)
+# format families with their own player: key -> (helper program, headline, what it is)
+PLAYERS = {
+    "v2": ("v2mpcm", "Farbrausch V2 synth music",
+           "V2 is the software synthesizer from farbrausch demos and many keygens."),
+    "adlib": ("adlibpcm", "AdLib FM music", "Written for the AdLib / Sound Blaster FM chip (OPL2/OPL3)."),
+    "amiga": ("uadepcm", "Amiga music for the original replayers",
+              "An Amiga format only its own replay code plays; chipserver runs it in UADE's emulated Amiga."),
+    "sap-digi": ("asappcm", "Atari SAP tune with digitized samples",
+                 "This SAP tune plays sampled sound (“Digimusic”), which needs the ASAP player."),
+}
 REASONS = {
-    "v2": ("Farbrausch V2 synth music",
-           "V2 is the software synthesizer from farbrausch demos and many keygens. chipserver has no V2 "
-           "player yet, so these can't be played."),
-    "adlib": ("AdLib FM music",
-              "Written for the AdLib / Sound Blaster FM chip (OPL2/OPL3). chipserver has no AdLib player "
-              "yet; AdPlug is one that could play these."),
-    "amiga": ("Amiga music without a player here",
-              "An Amiga music format that neither of chipserver's tracker players (libopenmpt, libxmp) "
-              "handles. UADE is a player that could."),
-    "sap-digi": ("Atari SAP tune with digitized samples",
-                 "This SAP tune plays sampled sound (“Digimusic”), which the Atari player built into "
-                 "chipserver (from Game Music Emu) doesn't support."),
     "empty": ("Empty file", "The file has no data in it."),
     "zeros": ("Only zero bytes", "The file is all zeros: probably an incomplete download or copy."),
     "not-music": ("Not music", "The file is a different kind of file with a music file's name."),
@@ -92,12 +91,19 @@ def explain(ext: str, error: str | None, size: int, path: str | None = None, loo
         key = "damaged"
     else:
         key = "unknown"
-    headline, why = REASONS[key]
+    if key in PLAYERS:
+        tool, headline, what = PLAYERS[key]
+        if key == "amiga":
+            what = f"{AMIGA[ext]} is an Amiga format only its own replay code plays (in UADE's emulated Amiga)."
+        if tools.find(tool):
+            why = (f"{what} chipserver's player for these ({tool}) couldn't read this one: it may be cut "
+                   "short, damaged, or an unusual variant.")
+        else:
+            why = f"{what} This install is missing the player for these ({tool}); build it in native/."
+    else:
+        headline, why = REASONS[key]
     if key == "not-music":
         why = f"It's really {inside}, not a .{ext} file."
-    elif key == "amiga":
-        why = (f"{AMIGA[ext]} is an Amiga music format that neither of chipserver's tracker players "
-               "(libopenmpt, libxmp) handles. UADE is a player that could.")
     return {"key": key, "headline": headline, "explanation": why, "message": error, "inside": inside}
 
 

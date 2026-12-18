@@ -25,7 +25,7 @@ from pathlib import Path
 
 from starlette.responses import FileResponse, Response, StreamingResponse
 
-from .. import tools
+from .. import helpers, tools
 from ..decoders import xmp
 
 log = logging.getLogger("chipserver.render")
@@ -97,6 +97,7 @@ class Renderers:
         self.sidpcm = tools.find("sidpcm", sidpcm)
         self.hvlpcm = tools.find("hvlpcm", hvlpcm)
         self.sc68pcm = tools.find("sc68pcm", sc68pcm)
+        self.helpers = {h.decoder: tools.find(h.tool) for h in helpers.HELPERS}
         self.fluidsynth = shutil.which("fluidsynth")
         self.soundfont = soundfont or next((p for p in SOUNDFONTS if os.path.exists(p)), None)
         self.prefer_recordings = prefer_recordings
@@ -106,6 +107,8 @@ class Renderers:
                 f"ahx/hvl: {self.hvlpcm or 'missing (build native/hvlpcm)'}; "
                 f"sc68: {self.sc68pcm or 'missing (build native/sc68pcm)'}; "
                 f"libxmp: {'yes' if xmp.available() else 'missing (libxmp4)'}; "
+                + "".join(f"{h.decoder}: {self.helpers[h.decoder] or f'missing (build native/{h.tool})'}; "
+                          for h in helpers.HELPERS) +
                 f"midi: {self.fluidsynth or 'fluidsynth missing'} + {self.soundfont or 'no soundfont'}")
 
     def plan(self, track, file_path: str, render_path: str | None) -> Plan:
@@ -136,6 +139,12 @@ class Renderers:
         if pb == "sc68" and self.sc68pcm:
             return Plan("sc68", pcm(2), file_path, filters=fade,
                         producer=[self.sc68pcm, file_path, str(sub + 1), f"{seconds:.2f}", str(RATE)])
+        if pb in self.helpers and self.helpers[pb]:
+            h = helpers.BY_DECODER[pb]
+            rate = h.rate or RATE
+            return Plan(pb, ["-f", "s16le", "-ar", str(rate), "-ac", "2", "-i", "pipe:0"], file_path, filters=fade,
+                        producer=[self.helpers[pb], file_path, str(sub), f"{seconds:.2f}"]
+                        + ([] if h.rate else [str(RATE)]))
         if pb == "midi" and self.fluidsynth and self.soundfont:
             # -F renders to stdout as fast as possible; the file driver means no sound device is opened
             return Plan("midi", pcm(2), file_path, producer=[

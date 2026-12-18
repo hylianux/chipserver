@@ -63,9 +63,13 @@ Changing the presentation rules means re-running `classify`, not rescanning.
 | sid | sid | `native/sidpcm` (a 100-line libsidplayfp program, builds against 2.x and 3.x) → raw PCM → ffmpeg; no ROMs, so RSID tunes fail |
 | hvl | ahx, hvl | `native/hvlpcm`: the HivelyTracker replayer (bundled in `native/hivelytracker/`, unmodified, BSD-3-Clause) → raw PCM → ffmpeg. The scanner runs `hvlpcm --info` for the title, subsongs and where each subsong ends |
 | sc68 | sc68 | `native/sc68pcm`: libsc68 3.0.0 (bundled in `native/sc68/`, GPL-3, built with a plain Makefile; see its README) → raw PCM → ffmpeg. 119 of the 120 keygen SC68 files are Amiga (Paula) music, one is YM-2149. The scanner reads the header, asks `sc68pcm --info`, and renders 15 s to catch files libsc68 plays as silence; those fall back to a recording only if the recording has sound |
+| adplug | hsc amd rad d00 a2m cmf dro … (AdLib / OPL FM) | `native/adlibpcm`: AdPlug with the Nuked OPL3 emulator (bundled) → raw PCM → ffmpeg; `--info` gives each subsong's length |
+| asap | the SAPs libgme can't read (digitized "Digimusic" tunes), cmc mpt rmt tmc … | `native/asappcm`: ASAP (bundled) → 44.1 kHz PCM → ffmpeg |
+| v2m | v2m | `native/v2mpcm`: V2 Redux (bundled), each song rendered with the engine of the demo it came from → 44.1 kHz PCM → ffmpeg |
+| uade | bp and 200-odd Amiga formats only their own replayers play; also tried on any file nothing else read | `native/uadepcm`: libuade, running the original replay code in `uadecore` (UADE's emulated Amiga, next to it) with UADE's data in `uade-data/` → raw PCM → ffmpeg |
 | midi | mid | FluidSynth fast render (`-F -`, file audio driver: no sound device opened) with a GM soundfont (FluidR3) |
 | direct | mp3/ogg/wav inside the sources | sent as is for `format=raw`, else transcoded |
-| render | v2m, hsc, rad, d00, amd, bp, ym, the SAPs libgme can't read | the matching Winamp recording |
+| render | ym, and any file whose player isn't built | the matching Winamp recording |
 | (unwrapped) | modules inside a zip, an Amiga packer (XPK, PowerPacker, …), an LHA archive or a Mac AppleSingle envelope | see "Wrapped files" below; then played like any module |
 | none | 7 modules: damaged beyond repair (mozartsonatenr1, dng_slot), formats nothing here reads (mystical_ninja ×2 "MMF1", c_u_t), and a music program (musicci, "double_run" by Florist of WizzCat); 1 SC68 (MemView 1.0 intro_1: silent in libsc68 and in its Winamp recording) | hidden from the API |
 

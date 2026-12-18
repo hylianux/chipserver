@@ -583,6 +583,9 @@ const pages = {
   },
 
   async settings() {
+    const PREFER = { gme: "NES, SNES, Game Boy, Atari… (gme)", sid: "C64 SID", hvl: "AHX / HivelyTracker",
+      sc68: "Atari ST / Amiga SC68", midi: "MIDI", adplug: "AdLib FM", asap: "Atari 8-bit (ASAP)",
+      v2m: "Farbrausch V2", uade: "Amiga replayers (UADE)" };
     if (!me.admin) return h("p", { class: "empty" }, "Only admins can change settings.");
     const view = h("div", { class: "library" }, adminTabs("settings"));
     const d = await webJson("admin/settings");
@@ -594,7 +597,7 @@ const pages = {
       stream_format: h("select", {}, ["opus", "mp3", "flac", "wav"].map((x) => h("option", { value: x, selected: x === s.stream_format },
         { opus: "Opus (small, best quality for the size)", mp3: "MP3 (plays everywhere)", flac: "FLAC (lossless, large)", wav: "WAV (uncompressed)" }[x]))),
       stream_bitrate: input({ type: "number", min: 32, max: 512, step: 8, value: s.stream_bitrate }),
-      prefer: Object.fromEntries(["gme", "sid", "hvl", "sc68", "midi"].map((k) => [k, input({ type: "checkbox", checked: s.prefer_recordings.includes(k) })])),
+      prefer: Object.fromEntries(Object.keys(PREFER).map((k) => [k, input({ type: "checkbox", checked: s.prefer_recordings.includes(k) })])),
       soundfont: input({ type: "text", value: s.soundfont, placeholder: "the first one found in /usr/share", spellcheck: false }),
       max_renders: input({ type: "number", min: 1, max: 64, value: s.max_renders }),
       cache_max_mb: input({ type: "number", min: 100, step: 100, value: s.cache_max_mb }),
@@ -625,7 +628,6 @@ const pages = {
       h("label", {}, "Public address", g.public_url));
     g.enabled.addEventListener("change", () => { ssoFields.hidden = !g.enabled.checked; });
     const fs = (key, legend, ...kids) => h("fieldset", { disabled: locked.has(key) }, h("legend", {}, legend, lockNote(key)), ...kids);
-    const PREFER = { gme: "NES, SNES, Game Boy, Atari… (gme)", sid: "C64 SID", hvl: "AHX / HivelyTracker", sc68: "Atari ST / Amiga SC68", midi: "MIDI" };
     const msg = h("span", { class: "sub", role: "status" });
     const form = h("form", { class: "settings", onsubmit: async (e) => {
       e.preventDefault();

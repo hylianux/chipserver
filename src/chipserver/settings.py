@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import SSO, Config
 
-ROUTES = ("gme", "sid", "hvl", "sc68", "midi")
+ROUTES = ("gme", "sid", "hvl", "sc68", "midi", "adplug", "asap", "v2m", "uade")
 FORMATS = ("opus", "mp3", "flac", "wav")
 SSO_FIELDS = ("name", "issuer", "client_id", "client_secret", "admin_group", "groups_claim",
               "create_users", "local_login", "public_url", "scopes")

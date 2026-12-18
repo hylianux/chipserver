@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
-from .. import classify, config, db, scanner, systems
+from .. import classify, config, db, helpers, scanner, systems, tools
 from ..config import KINDS, Source
 from .subsonic import SONG_SQL, Api
 
@@ -125,6 +125,28 @@ class Scans:
             self.state.update(running=False, finished=time.time())
 
 
+def _read_again_with_new_players(api: Api, scans: Scans) -> None:
+    """Once per helpers.VERSION: files nothing could read are read again (in the background),
+    since a player added since may know them now."""
+    if not any(tools.find(h.tool) for h in helpers.HELPERS):
+        return
+    with api.write_lock:
+        con = db.connect(api.cfg.db_path)
+        try:
+            seen = con.execute("SELECT value FROM meta WHERE key='helpers_version'").fetchone()
+            if seen and seen[0] == helpers.VERSION:
+                return
+            names = [r[0] for r in con.execute("SELECT DISTINCT source FROM files WHERE decoder = 'none'")]
+            con.execute("INSERT OR REPLACE INTO meta VALUES ('helpers_version', ?)", (helpers.VERSION,))
+            con.commit()
+        finally:
+            con.close()
+    names = [n for n in names if n in {s.name for s in api.cfg.sources}]
+    if names:
+        log.info("New players: reading the files nothing could read before again (%s)", ", ".join(names))
+        scans.start(only=names, failed=True)
+
+
 def _slug(text: str, taken: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "folder"
     name, n = base, 2
@@ -144,6 +166,7 @@ def routes(api: Api, sessions) -> list:
     """(path, handler, methods) for app.py."""
     from starlette.routing import Route
     scans = Scans(api)
+    _read_again_with_new_players(api, scans)
 
     def user_of(request: Request):
         user = sessions.user(request)

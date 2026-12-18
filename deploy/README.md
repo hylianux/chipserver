@@ -6,7 +6,10 @@ Both target Debian 13 packages: ffmpeg with libopenmpt, libopenmpt 0.7, libgme, 
 `hvlpcm` (AHX/HVL) is built from the bundled HivelyTracker replayer and needs only a C compiler;
 `sc68pcm` (SC68) from the bundled libsc68 (GPL-3), which also needs zlib's headers;
 `depack` (Amiga-packed and LHA-archived modules) from the bundled ancient and lhasa, with a C++17
-compiler. Unwrapped copies are kept in `data/unwrapped/` (a few MB).
+compiler. `adlibpcm` (AdLib FM), `asappcm` (Atari 8-bit), `v2mpcm` (Farbrausch V2) and `uadepcm`
+with `uadecore` and UADE's data (Amiga replayers) come from bundled code too and need only g++,
+make and bash. Unwrapped copies are kept in `data/unwrapped/` (a few MB). A server with new
+players reads the files it couldn't read before again by itself, once, when it starts.
 After upgrading from a version without them, run `chipserver scan --ext ahx,hvl,sc68` once so the
 scanner rereads those files, and `chipserver scan --failed` once to pick up wrapped modules.
 

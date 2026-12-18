@@ -9,7 +9,7 @@ root=$(dirname "$here")
 out="$here/src-tauri/resources/chipserver"
 work="$here/build/sidecar"
 
-make -C "$root/native" -j"$(nproc)" sidpcm hvlpcm sc68pcm depack
+make -C "$root/native" -j"$(nproc)" all
 rm -rf "$out" "$work"
 mkdir -p "$work"
 cd "$root"
@@ -19,7 +19,8 @@ uv run --with pyinstaller pyinstaller --noconfirm --clean --onedir --name chipse
   "$here/sidecar/entry.py"
 mkdir -p "$(dirname "$out")"
 mv "$work/dist/chipserver" "$out"
-for h in sidpcm hvlpcm sc68pcm depack; do cp "$root/native/$h" "$out/"; done
+for h in sidpcm hvlpcm sc68pcm depack adlibpcm asappcm v2mpcm uadepcm uadecore; do cp "$root/native/$h" "$out/"; done
+cp -r "$root/native/uade-data" "$out/uade-data" && rm -f "$out/uade-data/.built"
 # BUNDLE_SIDPLAYFP=1 (the AppImage): ship libsidplayfp with sidpcm, since its soname differs
 # between distros (the other libraries the server uses keep the same name everywhere)
 if [ "${BUNDLE_SIDPLAYFP:-0}" = 1 ]; then

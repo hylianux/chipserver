@@ -5,11 +5,20 @@
 #            headers: zlib1g-dev on Debian)
 #   depack:  unpacks Amiga-packed (XPK, PowerPacker, ...) and LHA-archived modules (ancient in
 #            ancient/, BSD-2; lhasa in lhasa/, ISC; needs a C++17 compiler)
+#   adlibpcm: AdLib / OPL FM music: HSC, AMD, RAD, D00, ... (AdPlug in adplug/ and libbinio in
+#            libbinio/, LGPL-2.1)
+#   asappcm: Atari 8-bit POKEY music: SAP, including digitized tunes (ASAP in asap/, GPL-2+)
+#   v2mpcm:  Farbrausch V2 synth music, .v2m (V2 Redux in v2redux/, CC0)
+#   uadepcm: Amiga formats only the original replayers play: SoundMon, ... (UADE in uade/,
+#            GPL-2+, with bencodetools/ and libzakalwe/). Needs uadecore and uade/ (UADE's
+#            data) next to it: `make` puts both here.
 CXXFLAGS ?= -O2 -Wall
 CFLAGS ?= -O2
 PREFIX ?= /usr/local
 
-all: sidpcm hvlpcm sc68pcm depack
+HELPERS = sidpcm hvlpcm sc68pcm depack adlibpcm asappcm v2mpcm uadepcm uadecore
+
+all: $(HELPERS) uade-data/.built
 
 sidpcm: sidpcm.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $< $$(pkg-config --cflags --libs libsidplayfp)
@@ -41,10 +50,76 @@ obj/lhasa/%.o: lhasa/%.c
 depack: depack.cpp $(DEPACK_OBJ)
 	$(CXX) -O2 -std=c++17 -Wall -Iancient/api -Ilhasa/lib/public -o $@ depack.cpp $(DEPACK_OBJ)
 
-install: sidpcm hvlpcm sc68pcm depack
-	install -Dm755 sidpcm $(DESTDIR)$(PREFIX)/bin/sidpcm
-	install -Dm755 hvlpcm $(DESTDIR)$(PREFIX)/bin/hvlpcm
-	install -Dm755 sc68pcm $(DESTDIR)$(PREFIX)/bin/sc68pcm
-	install -Dm755 depack $(DESTDIR)$(PREFIX)/bin/depack
+# ---- AdPlug ----
+ADPLUG_OBJ = $(patsubst %,obj/adplug/%.o,$(shell cat adplug/SOURCES)) \
+	$(patsubst libbinio/src/%.cpp,obj/libbinio/%.o,$(wildcard libbinio/src/*.cpp))
+
+obj/adplug/%.c.o: adplug/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -w -Dstricmp=strcasecmp -Iadplug/src -c -o $@ $<
+
+obj/adplug/%.cpp.o: adplug/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -O2 -w -std=gnu++14 -Dstricmp=strcasecmp -Iadplug/src -Ilibbinio/src -c -o $@ $<
+
+obj/libbinio/%.o: libbinio/src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -O2 -w -Ilibbinio/src -c -o $@ $<
+
+adlibpcm: adlibpcm.cpp $(ADPLUG_OBJ)
+	$(CXX) $(CXXFLAGS) -Iadplug/src -Ilibbinio/src -o $@ adlibpcm.cpp $(ADPLUG_OBJ)
+
+# ---- ASAP ----
+asappcm: asappcm.c asap/asap.c asap/asap.h
+	$(CC) $(CFLAGS) -I. -o $@ asappcm.c asap/asap.c -lm
+
+# ---- V2 Redux: its float rules are part of what makes it exact (see v2redux/src/v2redux.h) ----
+V2_SRC = $(wildcard v2redux/src/*.cpp)
+v2mpcm: v2mpcm.cpp $(V2_SRC)
+	$(CXX) -O2 -std=c++17 -ffp-contract=off -frounding-math -fno-fast-math -DV2_RONAN=1 -w -Iv2redux/src -o $@ v2mpcm.cpp $(V2_SRC) -lm
+
+# ---- UADE: built in obj/uade with its own configure, linked statically ----
+UADE_STAGE = $(CURDIR)/obj/uade-stage
+ZAK_SRC = $(wildcard libzakalwe/*.c)
+
+obj/uade-stage/lib/libzakalwe.a: $(ZAK_SRC)
+	@mkdir -p obj/zak obj/uade-stage/lib obj/uade-stage/include
+	cd obj/zak && $(CC) -O2 -w -pthread -D_DEFAULT_SOURCE -I$(CURDIR)/libzakalwe/include -c $(addprefix $(CURDIR)/,$(ZAK_SRC))
+	$(AR) rcs $@ obj/zak/*.o
+	cp -r libzakalwe/include/zakalwe obj/uade-stage/include/
+
+obj/uade-stage/lib/libbencodetools.a: bencodetools/bencode.c
+	@mkdir -p obj/bencode obj/uade-stage/lib obj/uade-stage/include
+	$(CC) -O2 -w -Ibencodetools/include -c -o obj/bencode/bencode.o $<
+	$(AR) rcs $@ obj/bencode/bencode.o
+	cp -r bencodetools/include/bencodetools obj/uade-stage/include/
+
+obj/uade/src/uadecore: obj/uade-stage/lib/libzakalwe.a obj/uade-stage/lib/libbencodetools.a
+	rm -rf obj/uade && mkdir -p obj && cp -r uade obj/uade
+	cd obj/uade && ./configure --prefix=/usr --bencode-tools-prefix=$(UADE_STAGE) \
+		--libzakalwe-prefix=$(UADE_STAGE) --without-uade123 --without-uadefs --without-write-audio \
+		--without-uadesimple --without-vasm --without-avx2 >/dev/null
+	$(MAKE) -C obj/uade/src uadecore
+	$(MAKE) -C obj/uade/src/frontends/common libuade.a
+
+uadecore: obj/uade/src/uadecore
+	cp $< $@
+
+uadepcm: uadepcm.c obj/uade/src/uadecore
+	$(CC) $(CFLAGS) -Iobj/uade/src/frontends/include -o $@ uadepcm.c obj/uade/src/frontends/common/libuade.a \
+		obj/uade-stage/lib/libbencodetools.a obj/uade-stage/lib/libzakalwe.a -lm -pthread
+
+# UADE's data, next to uadepcm: the score, uaerc, eagleplayer.conf and the Amiga players
+uade-data/.built: uade/eagleplayer.conf uade/uaerc uade/amigasrc/score/score uade/uade.conf.in
+	rm -rf uade-data && mkdir -p uade-data
+	cp -r uade/players uade/eagleplayer.conf uade/uaerc uade/amigasrc/score/score uade-data/
+	cp uade/uade.conf.in uade-data/uade.conf
+	touch $@
+
+install: $(HELPERS) uade-data/.built
+	for h in $(HELPERS); do install -Dm755 $$h $(DESTDIR)$(PREFIX)/bin/$$h; done
+	mkdir -p $(DESTDIR)$(PREFIX)/share/chipserver && rm -rf $(DESTDIR)$(PREFIX)/share/chipserver/uade
+	cp -r uade-data $(DESTDIR)$(PREFIX)/share/chipserver/uade
+	rm -f $(DESTDIR)$(PREFIX)/share/chipserver/uade/.built
 
 .PHONY: all install sc68/libsc68.a

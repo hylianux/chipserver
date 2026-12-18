@@ -45,6 +45,22 @@ if make -C "$SRC/native" -j"$(nproc)" depack >/dev/null; then
 else
   echo "warning: could not build native/depack; XPK- and LHA-packed modules will stay hidden" >&2
 fi
+# adlibpcm (AdLib FM; AdPlug bundled), asappcm (Atari 8-bit; ASAP bundled), v2mpcm (Farbrausch V2;
+# V2 Redux bundled) and uadepcm + uadecore + UADE's data (Amiga replayers; UADE bundled)
+for h in adlibpcm asappcm v2mpcm; do
+  if make -C "$SRC/native" -j"$(nproc)" "$h" >/dev/null; then
+    install -m 0755 "$SRC/native/$h" "/usr/local/bin/$h"
+  else
+    echo "warning: could not build native/$h; its formats will stay unreadable" >&2
+  fi
+done
+if make -C "$SRC/native" -j"$(nproc)" uadepcm uadecore uade-data/.built >/dev/null; then
+  install -m 0755 "$SRC/native/uadepcm" "$SRC/native/uadecore" /usr/local/bin/
+  rm -rf /usr/local/share/chipserver/uade && mkdir -p /usr/local/share/chipserver
+  cp -r "$SRC/native/uade-data" /usr/local/share/chipserver/uade
+else
+  echo "warning: could not build native/uadepcm; Amiga formats like SoundMon will stay unreadable" >&2
+fi
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' \
   || { echo "needs Python 3.11 or newer" >&2; exit 1; }

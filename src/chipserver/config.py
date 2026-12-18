@@ -97,6 +97,11 @@ class Config:
         return next(s for s in self.sources if s.name == name)
 
 
+def settings_routes() -> tuple[str, ...]:
+    from .settings import ROUTES
+    return ROUTES
+
+
 def load(path: str | os.PathLike | None = None) -> Config:
     explicit = path or os.environ.get("CHIPSERVER_CONFIG")
     path = Path(explicit or "chipserver.toml")
@@ -120,7 +125,7 @@ def load(path: str | os.PathLike | None = None) -> Config:
     cfg.cache_max_mb = int(rnd.get("cache_max_mb", 5000))
     cfg.max_renders = int(rnd.get("max_renders", 8))
     pr = rnd.get("prefer_recordings", ["midi"])
-    cfg.prefer_recordings = ("gme", "sid", "hvl", "sc68", "midi") if pr is True else () if pr is False else tuple(pr)
+    cfg.prefer_recordings = settings_routes() if pr is True else () if pr is False else tuple(pr)
     cfg.soundfont = rnd.get("soundfont")
     cfg.sidpcm = rnd.get("sidpcm")
     cfg.hvlpcm = rnd.get("hvlpcm")

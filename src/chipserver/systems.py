@@ -39,6 +39,20 @@ FORMATS: dict[str, tuple[str, str]] = {
     "smod": (AMIGA, "Future Composer 1.3"),
     "bp": (AMIGA, "SoundMon"),
     "bp3": (AMIGA, "SoundMon 2.2"),
+    "dw": (AMIGA, "David Whittaker"),
+    "mdat": (AMIGA, "TFMX"),
+    "tfx": (AMIGA, "TFMX"),
+    "hip": (AMIGA, "Jochen Hippel"),
+    "hipc": (AMIGA, "Jochen Hippel COSO"),
+    "jam": (AMIGA, "JamCracker"),
+    "cust": (AMIGA, "Custom player"),
+    "custom": (AMIGA, "Custom player"),
+    "rh": (AMIGA, "Rob Hubbard"),
+    "dm": (AMIGA, "Delta Music"),
+    "dm2": (AMIGA, "Delta Music 2"),
+    "aon": (AMIGA, "Art of Noise"),
+    "fred": (AMIGA, "Fred Editor"),
+    "smn": (AMIGA, "SoundMon"),
     "ice": (AMIGA, "Ice Tracker"),
     "oct": (AMIGA, "OctaMED"),
     # DOS trackers
@@ -74,6 +88,20 @@ FORMATS: dict[str, tuple[str, str]] = {
     "amd": (ADLIB, "AMUSIC AdLib Tracker"),
     "rad": (ADLIB, "Reality AdLib Tracker"),
     "d00": (ADLIB, "EdLib"),
+    "a2m": (ADLIB, "AdLib Tracker 2"),
+    "cmf": (ADLIB, "Creative Music File"),
+    "dro": (ADLIB, "DOSBox OPL capture"),
+    "laa": (ADLIB, "LucasArts AdLib"),
+    "rol": (ADLIB, "AdLib Visual Composer"),
+    "sa2": (ADLIB, "Surprise! AdLib Tracker 2"),
+    "sat": (ADLIB, "Surprise! AdLib Tracker"),
+    "xms": (ADLIB, "XMS-Tracker"),
+    "ksm": (ADLIB, "Ken Silverman's music"),
+    "lds": (ADLIB, "LOUDNESS Sound System"),
+    "mtk": (ADLIB, "MPU-401 Trakker"),
+    "raw": (ADLIB, "RdosPlay OPL capture"),
+    "rix": (ADLIB, "Softstar RIX"),
+    "got": (ADLIB, "God of Thunder"),
     # Atari
     "dtm": (ST, "Digital Tracker (Falcon)"),
     "tcb": (ST, "TCB Tracker"),
@@ -81,6 +109,18 @@ FORMATS: dict[str, tuple[str, str]] = {
     "sndh": (ST, "SNDH (YM2149)"),
     "ym": (ST, "YM2149 register dump"),
     "sap": (ATARI8, "SAP (POKEY)"),
+    "cmc": (ATARI8, "Chaos Music Composer"),
+    "cm3": (ATARI8, "Chaos Music Composer 3/4"),
+    "cmr": (ATARI8, "Chaos Music Composer (Rzog)"),
+    "cms": (ATARI8, "Stereo Double CMC"),
+    "dmc": (ATARI8, "DoublePlay CMC"),
+    "dlt": (ATARI8, "Delta Music Composer"),
+    "mpt": (ATARI8, "Music ProTracker"),
+    "mpd": (ATARI8, "MPT DoublePlay"),
+    "rmt": (ATARI8, "Raster Music Tracker"),
+    "tmc": (ATARI8, "Theta Music Composer 1"),
+    "tm8": (ATARI8, "Theta Music Composer 1"),
+    "tm2": (ATARI8, "Theta Music Composer 2"),
     # Commodore
     "sid": (C64, "SID"),
     "psid": (C64, "SID"),
@@ -118,8 +158,15 @@ def format_key(ext: str | None, detected: str | None) -> str:
     return ext or det
 
 
-def system_of(key: str) -> str:
-    return FORMATS.get(key, (OTHER, ""))[0]
+# a format not in FORMATS takes its system from the player that read it
+BY_DECODER = {"adplug": ADLIB, "asap": ATARI8, "uade": AMIGA, "v2m": WINDOWS, "sid": C64, "hvl": AMIGA,
+              "sc68": ST, "midi": MIDI, "audio": RECORDING}
+
+
+def system_of(key: str, decoder: str | None = None) -> str:
+    if key in FORMATS:
+        return FORMATS[key][0]
+    return BY_DECODER.get(decoder or "", OTHER)
 
 
 def format_name(key: str) -> str:

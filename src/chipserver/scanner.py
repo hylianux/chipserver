@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import companions, db, tools, unwrap
+from . import companions, db, helpers, tools, unwrap
 from .config import Config, Source
 from .decoders import gme, openmpt, simple, xmp
 
@@ -173,6 +173,29 @@ def _probe_sc68(path: str, data: bytes, row: dict) -> None:
                                  "hardware": info["hardware"], "silent": silent}))
 
 
+def _probe_helper(h: helpers.Helper, path: str, row: dict) -> None:
+    """One of the native/*pcm players: what it says about the file, and each subsong's length."""
+    tool = tools.find(h.tool)
+    if not tool:
+        raise RuntimeError(f"{h.tool} not built")
+    out = subprocess.run([tool, "--info", path], capture_output=True, text=True, timeout=600,
+                         errors="replace")
+    if out.returncode:
+        raise RuntimeError(out.stderr.strip() or f"{h.tool} failed")
+    info = json.loads(out.stdout)
+    lengths = info.get("lengths") or [None]
+    start = min(max(int(info.get("default") or 0), 0), len(lengths) - 1)
+    fmt = (info.get("format") or info.get("player") or "").strip()
+    if fmt.lower() == row["ext"]:
+        fmt = h.label
+    row.update(decoder=h.decoder, format=row["ext"], format_long=fmt or h.label,
+               tracker=(info.get("player") or None), title=(info.get("title") or "").strip() or None,
+               artist=(info.get("author") or "").strip() or None, subsongs=len(lengths), start_subsong=start,
+               duration=lengths[start],
+               extra=json.dumps({"tracks": [{"song": i, "duration": d} for i, d in enumerate(lengths)],
+                                 **({"era": info["era"]} if info.get("era") else {})}))
+
+
 HVLPCM: str | None = None     # set from [render] hvlpcm by the caller, else found on PATH / native/
 SC68PCM: str | None = None    # likewise, [render] sc68pcm
 UNWRAP_DIR = None             # the data folder, for unwrapped copies (data/unwrapped/)
@@ -266,6 +289,9 @@ def _probe_data(path: str, ext: str, data: bytes, row: dict) -> list[str]:
     their errors."""
     errors = []
     attempts = []
+    for h in helpers.HELPERS:
+        if ext in h.first:
+            attempts.append(lambda h=h: _probe_helper(h, path, row))
     if ext in gme.EXTENSIONS:
         attempts.append(lambda: _probe_gme(data, row))
     if ext in MIDI_EXTS:
@@ -281,6 +307,13 @@ def _probe_data(path: str, ext: str, data: bytes, row: dict) -> list[str]:
         attempts.append(lambda: _probe_xmp(data, row))  # then libxmp: old MED, packed Amiga modules, …
     if ext in ("ahx", "hvl"):
         attempts.append(lambda: _probe_header(*HEADER_PROBES[ext][:2], data, row, HEADER_PROBES[ext][2]))
+    if ext in helpers.SECOND:
+        h = helpers.BY_DECODER[helpers.SECOND[ext]]
+        attempts.append(lambda h=h: _probe_helper(h, path, row))
+    if ext not in AUDIO_EXTS:     # nothing else knew it: AdPlug, then the Amiga's own replayers
+        for h in helpers.HELPERS:
+            if h.fallback and ext not in h.first and tools.find(h.tool):
+                attempts.append(lambda h=h: _probe_helper(h, path, row))
     for attempt in attempts:
         try:
             attempt()

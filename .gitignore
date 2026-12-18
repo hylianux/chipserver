@@ -11,6 +11,12 @@ deploy/docker/.env
 /native/hvlpcm
 /native/sc68pcm
 /native/depack
+/native/adlibpcm
+/native/asappcm
+/native/v2mpcm
+/native/uadepcm
+/native/uadecore
+/native/uade-data/
 /native/obj/
 /native/sc68/obj/
 /native/sc68/libsc68.a
