@@ -96,7 +96,9 @@ obj/uade-stage/lib/libbencodetools.a: bencodetools/bencode.c
 
 obj/uade/src/uadecore: obj/uade-stage/lib/libzakalwe.a obj/uade-stage/lib/libbencodetools.a
 	rm -rf obj/uade && mkdir -p obj && cp -r uade obj/uade
-	cd obj/uade && ./configure --prefix=/usr --bencode-tools-prefix=$(UADE_STAGE) \
+	@# its configure calls `which`, which minimal systems (Fedora containers) don't have
+	mkdir -p obj/bin && printf '#!/bin/sh\ncommand -v "$$@"\n' > obj/bin/which && chmod +x obj/bin/which
+	cd obj/uade && PATH="$(CURDIR)/obj/bin:$$PATH" ./configure --prefix=/usr --bencode-tools-prefix=$(UADE_STAGE) \
 		--libzakalwe-prefix=$(UADE_STAGE) --without-uade123 --without-uadefs --without-write-audio \
 		--without-uadesimple --without-vasm --without-avx2 >/dev/null
 	$(MAKE) -C obj/uade/src uadecore
