@@ -14,6 +14,16 @@ from . import accounts, admin_settings, library, web
 from .subsonic import Api, make_endpoint
 
 
+class _Static(StaticFiles):
+    """The player's own files: the browser checks for a newer copy on each load (a cheap 304 when
+    nothing changed), so an update shows up without a hard refresh."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(cfg: Config) -> Starlette:
     api = Api(cfg)
     sessions = web.Sessions(cfg, api.users)
@@ -34,7 +44,7 @@ def create_app(cfg: Config) -> Starlette:
             *library.routes(api, sessions),
             *accounts.routes(api, sessions),
             *admin_settings.routes(api, sessions),
-            Mount("/static", StaticFiles(directory=web.STATIC), name="static"),
+            Mount("/static", _Static(directory=web.STATIC), name="static"),
             Route("/", home),
         ],
         # browsers (Feishin's web build) call the API from other origins; they use u/t/s, never the

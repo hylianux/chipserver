@@ -261,8 +261,10 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 /* ---- library ---- */
 .library .sources { width: 100%; border-collapse: collapse; margin-bottom: 26px; }
 .library .sources th, .library .sources td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.library .sources td:first-child .sub { overflow-wrap: anywhere; }
 .library .numcol { text-align: right; white-space: nowrap; }
-.library .acts { white-space: nowrap; display: flex; gap: 6px; }
+.library td.acts { white-space: nowrap; width: 1%; }
+.library td.acts > * + * { margin-left: 6px; }
 .library .warn, .warn { color: #ff8a7a; }
 .library button.danger { background: none; border: 1px solid #a5483d; color: #ff8a7a; }
 .scan-status { margin: 10px 0 18px; }
@@ -296,15 +298,14 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 .big-code { font-size: 1.3em; letter-spacing: .04em; user-select: all; }
 /* the account menu, top right */
 .user-menu { position: relative; }
-.user-menu summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px;
-  border-radius: 999px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; }
+.user-menu summary { list-style: none; display: flex; align-items: center; justify-content: center; padding: 6px 8px;
+  border-radius: 8px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; }
 .user-menu summary::-webkit-details-marker { display: none; }
-.user-menu summary::after { content: "▾"; color: var(--muted); font-size: .8em; }
 .user-menu[open] summary, .user-menu summary:hover { border-color: var(--accent); }
-.user-menu-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; min-width: 200px;
+.user-menu-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 200px;
   padding: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: 0 8px 24px #0008; }
-.user-menu-panel a, .user-menu-panel button { display: block; text-align: left; padding: 8px 12px; border-radius: 6px;
+.user-menu-panel > a, .user-menu-panel > button { display: block; flex: none; text-align: left; padding: 8px 12px; border-radius: 6px;
   color: var(--text); background: none; border: none; font: inherit; width: 100%; }
 .user-menu-panel a:hover, .user-menu-panel button:hover { background: var(--panel); }
 .user-menu-panel a.on { color: var(--accent); }

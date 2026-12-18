@@ -182,7 +182,8 @@ def test_playlists(client):
 def test_web_session(client):
     page = client.get("/")
     assert page.status_code == 200 and b"chipserver" in page.content and b"static/app.js" in page.content
-    assert client.get("/static/app.js").status_code == 200
+    js = client.get("/static/app.js")
+    assert js.status_code == 200 and js.headers["cache-control"] == "no-cache"
     fresh = TestClient(client.app)
     assert fresh.get("/web/me").json()["user"] is None
     assert fresh.post("/web/login", data={"username": "u", "password": "nope"}).status_code == 401

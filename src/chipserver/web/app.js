@@ -664,7 +664,8 @@ const pages = {
             h("button", { type: "button", onclick: () => startScan({ source: s.name }) }, "Scan"),
             s.origin === "web"
               ? h("button", { type: "button", class: "danger", onclick: () => remove(s) }, "Remove")
-              : h("span", { class: "sub", title: "Set in the config file" }, "config file"))))))
+              : h("button", { type: "button", disabled: true,
+                  title: "This folder is listed in the config file. Remove it there and restart." }, "Remove"))))))
         : h("p", { class: "empty" }, "No music folders yet. Add one below."));
       showScan(data.scan);
     }
@@ -1278,7 +1279,6 @@ async function start() {
   if (!me.user) { showLogin(); return; }
   $("#setup").hidden = true;
   $("#nav-admin").hidden = !me.admin;
-  $("#user-name").textContent = me.open ? "Menu" : me.name || me.user;
   $("#user-menu-who").textContent = me.open ? "Open mode: no sign-in on this server"
     : `Signed in as ${me.name || me.user}${me.admin ? " (admin)" : ""}`;
   $("#logout").hidden = !!me.open;
