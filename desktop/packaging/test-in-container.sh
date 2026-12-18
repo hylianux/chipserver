@@ -18,7 +18,8 @@ curl -s -b $J -X POST "$U/web/admin/sources/add" -H 'content-type: application/j
     -d '{"path":"/music","label":"test"}' >/dev/null
 sleep 3
 for i in $(seq 120); do curl -s -b $J "$U/web/admin/scan" | grep -q '"running": *false' && break; sleep 2; done
-for f in sid sc68 sap xm ahx; do
+echo "tunes: $(curl -s -b $J "$U/web/tracks?size=1" | grep -o '"total": *[0-9]*' | grep -o '[0-9]*$')"
+for f in sid sc68 sap xm ahx hsc d00 v2m bp; do
     id=$(curl -s -b $J "$U/web/tracks?format=$f&size=1" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
     [ -n "$id" ] || { echo "$f: no track found"; continue; }
     curl -s -b $J -o "/tmp/$f.opus" "$U/rest/stream?v=1.16.1&c=t&id=$id"
