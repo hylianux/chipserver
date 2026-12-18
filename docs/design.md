@@ -21,8 +21,8 @@ ctypes release the GIL), a scan reads about 80 MB/s from the NAS.
 
 | source (config name) | kind | what clients see |
 |---|---|---|
-| `keygen` → `Archival/chiptunes` | keygen | Artist = cracking group (folder; for `!Others`, the name before " - " in the file name). Album = "&lt;Group&gt; – Keygen Music". Title = file name minus the group prefix, keeping kg/crk/trn/intro. `Freedoom/midi` → artist Freedoom, album "Freedoom – MIDI". |
-| `modcollection` → `Archival/modCollection` | collection | Title = module title, else the file name. Artist = the module's artist field, else a composer found in the comment or sample names, else "Unknown Artist". Artists are grouped by handle ("Purple Motion/FC", "4-mat of Anarchy" → Purple Motion, 4-mat), with trailing years and "'s works" removed and one spelling per artist. Known artists get an album "&lt;Artist&gt; – Modules". Unknown ones are grouped per top-level letter folder and split into albums of at most 250 by title: "modCollection – S 08 (sad–sat)". |
+| `keygen` → `Archival/chiptunes` | keygen | Artist = cracking group (folder; for `!Others`, the name before " - " in the file name). Album = "&lt;Group&gt; – Keygen Music" for groups with 3 or more tunes; smaller groups share "&lt;Folder&gt; – small groups" albums. Title = file name minus the group prefix, keeping kg/crk/trn/intro. `Freedoom/midi` → artist Freedoom, album "Freedoom – MIDI". |
+| `modcollection` → `Archival/modCollection` | collection | Title = module title, else the file name. Artist = the module's artist field, else a composer found in the comment or sample names, else "Unknown Artist". Artists are grouped by handle ("Purple Motion/FC", "4-mat of Anarchy" → Purple Motion, 4-mat), with trailing years and "'s works" removed and one spelling per artist. Artists with 3 or more tunes get an album "&lt;Artist&gt; – Modules". Unknown and smaller ones are grouped per top-level letter folder and split into albums of at most 250 by title: "modCollection – S 08 (sad–sat)". |
 | `keygen-renders` → `chiptunes/` | renders | Not shown on their own. Matched to keygen files by group folder + file name. They supply durations and playback for formats nothing here can synthesize yet (V2M, AdLib, YM, SC68…). |
 
 Every source is opened read-only; the scanner only lists, stats and reads files.
@@ -183,8 +183,9 @@ A "Playing" page shows the current tune large with its controls; the player bar 
   any `[[user]]` in the config or `CHIPSERVER_USER`/`CHIPSERVER_PASSWORD`; open mode accepts
   anyone (trusted LAN only).
 - Music folders = the non-render sources, numbered from 1 in config order.
-- Genres: "Keygen Music", "Game Music" (Freedoom), and "Tracker: XM/IT/MOD/…", so the format
-  works as a filter.
+- Genre = the system a tune's format came from (`systems.py`): Amiga, PC (DOS), PC (Windows),
+  PC (AdLib FM), Atari ST, Atari 8-bit, Commodore 64, NES, SNES, General MIDI, … The web
+  player's Systems page lists them with their formats.
 - Album list types: alphabetical, newest (file dates), random, starred, byGenre, and frequent /
   recent (from scrobbles). byYear and highest answer empty: modules carry no years or ratings.
 - Stars and play counts are kept per user in the catalog database, apart from the scanned data.

@@ -229,6 +229,58 @@ function songTable(songs, opts = {}) {
     h("tbody", {}, rows));
 }
 
+// The tune list with search, sort and filters (Tunes page, and one system or format).
+async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [] }) {
+  const f = await webJson("filters");
+  const state = { sort, q: "", format: "", source: "", ...fixed };
+  const opt = (value, label, cur) => h("option", { value, selected: value === cur }, label);
+  const head = h("h1", {}, heading);
+  const count = h("span", { class: "sub" });
+  const body = h("tbody");
+  const more = h("button", { class: "more", type: "button" }, "More");
+  const list = [];
+  let total = 0, token = 0;
+  async function load(reset) {
+    const my = reset ? ++token : token;
+    if (reset) { list.length = 0; body.replaceChildren(); }
+    more.disabled = true;
+    const r = await webJson("tracks", { ...state, offset: list.length, size: 100 });
+    if (my !== token) return;
+    total = r.total;
+    const start = list.length;
+    list.push(...r.song);
+    body.append(...songRows(r.song, { start, all: list }));
+    count.textContent = `${total.toLocaleString()} tunes`;
+    more.hidden = list.length >= total;
+    more.disabled = false;
+  }
+  let typing;
+  const search = h("input", { type: "search", placeholder: "Filter by title, artist, file name…", "aria-label": "Filter tunes",
+    oninput: (e) => { clearTimeout(typing); typing = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); } });
+  const sel = (key, options, label) => h("select", { "aria-label": label,
+    onchange: (e) => { state[key] = e.target.value; load(true); } }, options);
+  const bar = h("div", { class: "filters" }, search,
+    sel("sort", [opt("title", "Title A–Z", sort), opt("artist", "Artist", sort), opt("added", "Recently added", sort),
+                 opt("length", "Longest", sort), opt("format", "Format", sort),
+                 fixed.system ? null : opt("system", "System", sort)], "Sort by"),
+    fixed.system ? null : sel("format", [opt("", "All formats", ""), ...f.formats.map((x) => opt(x.name, `${x.name} (${x.count.toLocaleString()})`, ""))], "Format"),
+    f.sources.length > 1 ? sel("source", [opt("", "All folders", ""), ...f.sources.map((x) => opt(x.name, x.label, ""))], "Folder") : null,
+    h("button", { type: "button", onclick: () => player.playList(list, 0) }, "Play these"),
+    h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle these"));
+  more.addEventListener("click", () => load(false));
+  await load(true);
+  return h("div", {}, ...above, h("div", { class: "page-head" }, head, count), bar,
+    h("table", { class: "songs" },
+      h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
+        h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
+      body), more);
+}
+
+function fmtHours(secs) {
+  const hrs = secs / 3600;
+  return hrs >= 10 ? `${Math.round(hrs).toLocaleString()} hours` : hrs >= 1 ? `${hrs.toFixed(1)} hours` : `${Math.round(secs / 60)} minutes`;
+}
+
 function section(title, ...kids) {
   return h("section", { class: "section" }, h("h2", {}, title), ...kids);
 }
@@ -282,50 +334,49 @@ const pages = {
     return view;
   },
 
-  async tunes(sort = "title") {
-    const f = await webJson("filters");
-    const state = { sort, q: "", format: "", source: "" };
-    const opt = (value, label, cur) => h("option", { value, selected: value === cur }, label);
-    const head = h("h1", {}, "Tunes");
-    const count = h("span", { class: "sub" });
-    const body = h("tbody");
-    const more = h("button", { class: "more", type: "button" }, "More");
-    const list = [];
-    let total = 0, token = 0;
-    async function load(reset) {
-      const my = reset ? ++token : token;
-      if (reset) { list.length = 0; body.replaceChildren(); }
-      more.disabled = true;
-      const r = await webJson("tracks", { ...state, offset: list.length, size: 100 });
-      if (my !== token) return;
-      total = r.total;
-      const start = list.length;
-      list.push(...r.song);
-      body.append(...songRows(r.song, { start, all: list }));
-      count.textContent = `${total.toLocaleString()} tunes`;
-      more.hidden = list.length >= total;
-      more.disabled = false;
+  async tunes(sort = "title") { return tuneBrowser({ heading: "Tunes", sort }); },
+
+  async systems(sort = "count") {
+    const { systems } = await webJson("systems");
+    const total = systems.reduce((n, s) => n + s.count, 0);
+    const list = h("div", { class: "systems" });
+    const sorts = [["count", "Most tunes"], ["name", "A–Z"], ["length", "Longest"]];
+    const bar = h("div", { class: "filters", role: "group", "aria-label": "Sort systems" });
+    function render() {
+      const by = { count: (a, b) => b.count - a.count, name: (a, b) => a.name.localeCompare(b.name),
+                   length: (a, b) => b.seconds - a.seconds }[sort];
+      bar.replaceChildren(h("span", { class: "sub" }, "Sort:"), ...sorts.map(([k, label]) =>
+        h("button", { type: "button", "aria-pressed": String(k === sort), class: k === sort ? "on" : "",
+          onclick: () => { sort = k; history.replaceState(null, "", `#/systems/${k}`); render(); } }, label)));
+      list.replaceChildren(...[...systems].sort(by).map((s) => h("section", { class: "system" },
+        h("div", { class: "system-head" },
+          h("h2", {}, h("a", { href: `#/system/${enc(s.name)}` }, s.name)),
+          h("span", { class: "sub" }, `${s.count.toLocaleString()} tunes · ${fmtHours(s.seconds)}`)),
+        h("ul", { class: "format-chips" }, s.formats.map((f) => h("li", {},
+          h("a", { href: `#/system/${enc(s.name)}/${enc(f.key)}`, title: `.${f.key}` },
+            f.name, h("span", { class: "count" }, f.count.toLocaleString()))))))));
     }
-    let typing;
-    const search = h("input", { type: "search", placeholder: "Filter by title, artist, file name…", "aria-label": "Filter tunes",
-      oninput: (e) => { clearTimeout(typing); typing = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); } });
-    const sel = (key, options, label) => h("select", { "aria-label": label,
-      onchange: (e) => { state[key] = e.target.value; load(true); } }, options);
-    const bar = h("div", { class: "filters" }, search,
-      sel("sort", [opt("title", "Title A–Z", sort), opt("artist", "Artist", sort), opt("added", "Recently added", sort),
-                   opt("length", "Longest", sort), opt("format", "Format", sort)], "Sort by"),
-      sel("format", [opt("", "All formats", ""), ...f.formats.map((x) => opt(x.name, `${x.name} (${x.count.toLocaleString()})`, ""))], "Format"),
-      f.sources.length > 1 ? sel("source", [opt("", "All folders", ""), ...f.sources.map((x) => opt(x.name, x.label, ""))], "Folder") : null,
-      h("button", { type: "button", onclick: () => player.playList(list, 0) }, "Play these"),
-      h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle these"));
-    more.addEventListener("click", () => load(false));
-    await load(true);
-    return h("div", {}, h("div", { class: "page-head" }, head, count), bar,
-      h("table", { class: "songs" },
-        h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
-          h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
-        body), more);
+    render();
+    return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Systems"),
+        h("span", { class: "sub" }, `${total.toLocaleString()} tunes on ${systems.length} systems`)),
+      h("p", { class: "sub" }, "The computer or console each tune was written for, worked out from its format."),
+      bar, list);
   },
+
+  async system(name, fmt = "") {
+    const { systems } = await webJson("systems");
+    const s = systems.find((x) => x.name === name);
+    const f = s?.formats.find((x) => x.key === fmt);
+    const chips = s && s.formats.length > 1 ? h("ul", { class: "format-chips" },
+      h("li", {}, h("a", { href: `#/system/${enc(name)}`, class: fmt ? "" : "on" }, "All formats")),
+      s.formats.map((x) => h("li", {}, h("a", { href: `#/system/${enc(name)}/${enc(x.key)}`, class: x.key === fmt ? "on" : "" },
+        x.name, h("span", { class: "count" }, x.count.toLocaleString()))))) : null;
+    return tuneBrowser({ heading: f ? `${name}: ${f.name}` : name, fixed: { system: name, fmt },
+      above: [h("p", {}, h("a", { href: "#/systems" }, "← Systems")), chips] });
+  },
+
+  genres() { location.replace("#/systems"); return h("div"); },
+  genre(name) { return pages.system(name); },
 
   async folders(source = "", ...rest) {
     const path = rest.join("/");
@@ -412,23 +463,6 @@ const pages = {
             h("button", { type: "button", onclick: () => player.enqueue(songs) }, "Add to queue"),
             starButton(a, "album")))),
       songTable(songs, { showAlbum: false, showArtist: songs.some((s) => s.artist !== a.artist) }));
-  },
-
-  async genres() {
-    const genres = ((await api("getGenres")).genres.genre || []).sort((x, y) => y.songCount - x.songCount);
-    return h("div", {}, h("h1", {}, "Genres"),
-      h("ul", { class: "genre-list" }, genres.map((g) =>
-        h("li", {}, h("a", { href: `#/genre/${enc(g.value)}` }, g.value),
-          h("span", { class: "count" }, `${g.songCount} tunes · ${g.albumCount} albums`)))));
-  },
-
-  async genre(name) {
-    return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, name),
-      h("button", { type: "button", onclick: async () => {
-        const songs = (await api("getRandomSongs", { size: 50, genre: name })).randomSongs.song || [];
-        player.playList(songs, 0);
-      } }, "Play 50 random")),
-      pagedAlbums(albumList("byGenre", { genre: name })));
   },
 
   async starred() {
@@ -541,7 +575,7 @@ const pages = {
       list.append(...d.files.map(fileRow));
       const shown = offset + d.files.length;
       more.replaceChildren(shown < d.matching ? h("button", { type: "button", onclick: () => show(k, shown) },
-        `Show more (${(d.matching - shown).toLocaleString()} left)`) : null);
+        `Show more (${(d.matching - shown).toLocaleString()} left)`) : "");
     }
     view.append(groups, list, more);
     await show(key);
@@ -956,7 +990,7 @@ async function route() {
   const token = ++routeToken;
   const view = $("#view");
   for (const a of document.querySelectorAll(".nav a")) {
-    a.classList.toggle("on", a.getAttribute("href") === `#/${name || ""}`);
+    a.classList.toggle("on", a.getAttribute("href") === `#/${({ system: "systems" })[name] || name || ""}`);
   }
   if (!page) { view.replaceChildren(h("p", { class: "empty" }, "Page not found.")); return; }
   view.setAttribute("aria-busy", "true");

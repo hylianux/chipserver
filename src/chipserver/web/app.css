@@ -105,6 +105,18 @@ h2 { font-size: 17px; margin: 0 0 12px; }
 .artist-list li, .genre-list li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0;
   break-inside: avoid; border-bottom: 1px solid var(--line); }
 .genre-list { columns: 2 340px; }
+.systems { display: grid; gap: 14px; margin-top: 14px; }
+.system { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; }
+.system-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.system-head h2 { margin: 0 0 8px; font-size: 1.15em; }
+.format-chips { list-style: none; padding: 0; margin: 6px 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.system .format-chips { margin-bottom: 0; }
+.format-chips a { display: inline-flex; gap: 8px; align-items: baseline; padding: 4px 10px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-size: .9em; }
+.format-chips a:hover, .format-chips a.on { border-color: var(--accent); }
+.format-chips a.on { color: var(--accent); }
+.format-chips .count { color: var(--muted); font-size: .85em; }
+.filters button.on { border-color: var(--accent); color: var(--accent); }
 
 /* album page */
 .album-head { display: flex; gap: 24px; align-items: flex-end; margin-bottom: 24px; flex-wrap: wrap; }

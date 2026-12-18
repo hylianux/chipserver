@@ -21,10 +21,14 @@ import sqlite3
 import time
 import unicodedata
 
+from . import systems
 from .config import Config
 
 DEFAULT_DURATION = 180.0
 LOOP_CAP, LOOP_PLAY = 600.0, 300.0   # see "looping tune" below
+# bump when build() sorts things differently: the server re-sorts an older catalog on start
+VERSION = "2"
+MIN_ALBUM = 3              # an artist's own album needs at least this many tunes
 ALBUM_CHUNK = 250          # unknown-artist buckets are split into albums of about this size
 UNKNOWN_ARTIST = "Unknown Artist"
 
@@ -189,6 +193,14 @@ def album_letter(relpath: str) -> str:
 
 # ---- build ---------------------------------------------------------------------------------
 
+def outdated(con: sqlite3.Connection) -> bool:
+    """True when the catalog has files sorted by an older version of build()."""
+    if not con.execute("SELECT 1 FROM files LIMIT 1").fetchone():
+        return False
+    r = con.execute("SELECT value FROM meta WHERE key='classify_version'").fetchone()
+    return not r or r[0] != VERSION
+
+
 def build(con: sqlite3.Connection, cfg: Config) -> dict:
     t0 = time.time()
     kinds = {s.name: s for s in cfg.sources}
@@ -249,10 +261,8 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             # emulate a few minutes and fade out instead
             dur, known = LOOP_PLAY, False
         fmt = (f["ext"] or f["format"] or "").lower()
-        if src.kind == "keygen":
-            genre = "Game Music" if artist == "Freedoom" else "Keygen Music"
-        else:
-            genre = f"Tracker: {(f['format'] or fmt).upper()}"
+        fkey = systems.format_key(f["ext"], f["format"])
+        genre = systems.system_of(fkey)
         rows.append(dict(
             id=stable_id(f["source"], f["relpath"], f["start_subsong"]), file_id=f["id"],
             subsong=f["start_subsong"], source=f["source"], title=title[:200], artist=artist,
@@ -261,7 +271,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             artist_id="ar-" + stable_id(norm_key(artist) or artist),
             genre=genre, created=f["mtime"] // 1_000_000_000, module_title=(f["title"] or "").strip(),
             track_no=None, duration=round(dur if dur else DEFAULT_DURATION, 3), duration_known=int(known),
-            format=fmt, playback=playback, render_file_id=render_id,
+            format=fmt, fmt_key=fkey, playback=playback, render_file_id=render_id,
             md5=f["md5"], kind=src.kind, relpath=f["relpath"],
         ))
 
@@ -288,6 +298,20 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         r["artist"] = canon[r["artist_id"]]
         if r["kind"] == "collection" and r["album"]:
             r["album"] = f"{r['artist']} – Modules"
+
+    # an album per artist only when there is something to group: artists (and cracking groups)
+    # with fewer than MIN_ALBUM tunes go into the shared buckets below
+    per_artist: dict[tuple[str, str], int] = {}
+    for r in rows:
+        if r["visible"] and r["album"]:
+            k = (r["source"], r["album"])
+            per_artist[k] = per_artist.get(k, 0) + 1
+    for r in rows:
+        if r["album"] and per_artist.get((r["source"], r["album"]), 0) < MIN_ALBUM and r["artist"] != "Freedoom":
+            r["album"] = None
+            label = kinds[r["source"]].label
+            r["bucket"] = (f"{label} – small groups" if r["kind"] == "keygen"
+                           else f"{label} – {album_letter(r['relpath'])}")
 
     # unknown-artist buckets ("modCollection – S"): split the visible tracks into albums of
     # about ALBUM_CHUNK, named by number and title range: "modCollection – S 03 (san–scr)"
@@ -329,7 +353,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
             r["track_no"] = n
 
     cols = ["id", "file_id", "subsong", "source", "title", "artist", "composer", "composer_from", "album",
-            "album_id", "artist_id", "track_no", "duration", "duration_known", "format", "playback",
+            "album_id", "artist_id", "track_no", "duration", "duration_known", "format", "fmt_key", "playback",
             "render_file_id", "dup_of", "visible", "genre", "created", "search", "sort_rank"]
     con.executemany(f"INSERT INTO tracks ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                     [[r[c] for c in cols] for r in rows])
@@ -349,6 +373,7 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
         INSERT INTO artists (id, name, album_count, song_count)
         SELECT artist_id, artist, COUNT(DISTINCT album_id), COUNT(*) FROM tracks WHERE visible GROUP BY artist_id""")
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_classify', ?)", (str(int(time.time())),))
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('classify_version', ?)", (VERSION,))
     con.commit()
     return dict(tracks=len(rows), visible=sum(r["visible"] for r in rows), albums=len(albums),
                 seconds=round(time.time() - t0, 1))

@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     duration        REAL NOT NULL,        -- seconds, never 0 (estimated when unknown)
     duration_known  INTEGER NOT NULL,
     format          TEXT NOT NULL,        -- shown as the song's suffix
+    fmt_key         TEXT NOT NULL DEFAULT '',  -- detected format (systems.FORMATS key)
     playback        TEXT NOT NULL,        -- openmpt | gme | sid | midi | direct | render | none
     render_file_id  INTEGER REFERENCES files(id),  -- a matching recording in a renders source
     dup_of          TEXT,                 -- id of the copy we show instead (same md5)
@@ -123,7 +124,7 @@ def connect(path: Path) -> sqlite3.Connection:
     idx = {r[1]: r for r in con.execute("PRAGMA index_list(tracks)")}
     if idx.get("tracks_order") and len(con.execute("PRAGMA index_info(tracks_order)").fetchall()) != 4:
         con.execute("DROP INDEX tracks_order")
-    if cols and "sort_rank" not in cols:   # derived table from an older version: rebuilt by classify
+    if cols and ("sort_rank" not in cols or "fmt_key" not in cols):   # derived table from an older version: rebuilt by classify
         con.execute("DROP TABLE tracks")
     con.executescript(SCHEMA)
     if "cover" not in {r[1] for r in con.execute("PRAGMA table_info(albums)")}:

@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
-from .. import classify, config, db, scanner
+from .. import classify, config, db, scanner, systems
 from ..config import KINDS, Source
 from .subsonic import SONG_SQL, Api
 
@@ -30,6 +30,7 @@ SORTS = {   # name -> ORDER BY (t = tracks)
     "added": "t.created DESC, t.sort_rank",
     "length": "t.duration DESC, t.sort_rank",
     "format": "t.format, t.sort_rank",
+    "system": "t.genre, t.fmt_key, t.sort_rank",
 }
 KIND_LABELS = {
     "collection": "Music collection",
@@ -177,6 +178,12 @@ def routes(api: Api, sessions) -> list:
         if q.get("format"):
             where.append("t.format = ?")
             params.append(q["format"])
+        if q.get("system"):
+            where.append("t.genre = ?")
+            params.append(q["system"])
+        if q.get("fmt"):
+            where.append("t.fmt_key = ?")
+            params.append(q["fmt"])
         if q.get("source"):
             where.append("t.source = ?")
             params.append(q["source"])
@@ -218,6 +225,28 @@ def routes(api: Api, sessions) -> list:
                     "sources": [{"name": s.name, "label": s.label, "count": counts.get(s.name, 0)}
                                 for s in api.cfg.sources if s.kind != "renders"]}
         return api.cached("web-filters", build)
+
+    def _systems() -> dict:
+        def build():
+            rows = api.q("SELECT genre, fmt_key, COUNT(*) n, CAST(SUM(duration) AS INTEGER) secs FROM tracks "
+                         "WHERE visible = 1 GROUP BY genre, fmt_key")
+            out: dict[str, dict] = {}
+            for r in rows:
+                s = out.setdefault(r["genre"], {"name": r["genre"], "count": 0, "seconds": 0, "formats": []})
+                s["count"] += r["n"]
+                s["seconds"] += r["secs"] or 0
+                s["formats"].append({"key": r["fmt_key"], "name": systems.format_name(r["fmt_key"]),
+                                     "count": r["n"]})
+            for s in out.values():
+                s["formats"].sort(key=lambda f: -f["count"])
+            return {"systems": sorted(out.values(), key=lambda s: -s["count"])}
+        return api.cached("web-systems", build)
+
+    async def systems_list(request: Request) -> Response:
+        user, err = user_of(request)
+        if err:
+            return err
+        return JSONResponse(await run_in_threadpool(_systems))
 
     async def filters(request: Request) -> Response:
         user, err = user_of(request)
@@ -456,6 +485,7 @@ def routes(api: Api, sessions) -> list:
     return [
         Route("/web/tracks", tracks),
         Route("/web/filters", filters),
+        Route("/web/systems", systems_list),
         Route("/web/folder", folder),
         Route("/web/admin/sources", sources),
         Route("/web/admin/browse", browse),

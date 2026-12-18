@@ -93,10 +93,23 @@ def test_browse(client):
     assert [f["name"] for f in folders] == ["keygen", "Collection"]
     kg = call(client, "search3", post=True, query="", albumCount=10, songCount=0, artistCount=0, musicFolderId=1)
     album = kg["searchResult3"]["album"][0]
-    assert album["name"] == "TestGroup – Keygen Music"
+    assert album["name"] == "keygen – small groups"         # groups with under 3 tunes share an album
+    assert album["genre"] == "Amiga"                         # the genre is the system the format came from
     songs = call(client, "getAlbum", id=album["id"])["album"]["song"]
     assert [s["title"] for s in songs] == ["Some App 1.0 kg"]
     assert songs[0]["displayComposer"] == "Hubbard" and songs[0]["duration"] == 8
+
+
+def test_systems(client):
+    genres = {g["value"] for g in call(client, "getGenres")["genres"]["genre"]}
+    assert genres <= {"Amiga", "PC (DOS)", "Commodore 64", "General MIDI", "Other"} and "Amiga" in genres
+    web = TestClient(client.app)
+    web.post("/web/login", data={"username": "u", "password": "secret"})
+    systems = web.get("/web/systems").json()["systems"]
+    amiga = next(s for s in systems if s["name"] == "Amiga")
+    assert amiga["formats"][0]["name"] == "ProTracker module"
+    r = web.get("/web/tracks", params={"system": "Amiga", "fmt": "mod"}).json()
+    assert r["total"] == amiga["formats"][0]["count"]
 
 
 def test_duplicates_hidden(client):

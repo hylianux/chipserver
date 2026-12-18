@@ -77,6 +77,11 @@ def cmd_serve(cfg, args):
 
     from .api.app import create_app
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    con = db.connect(cfg.db_path)
+    if classify.outdated(con):
+        logging.getLogger("chipserver").info("Sorting the catalog again for this version (no files are read)…")
+        logging.getLogger("chipserver").info("Sorted: %s", classify.build(con, cfg))
+    con.close()
     uvicorn.run(create_app(cfg), host=args.host or cfg.host, port=args.port or cfg.port,
                 log_level="info", access_log=args.access_log, proxy_headers=True)
 
