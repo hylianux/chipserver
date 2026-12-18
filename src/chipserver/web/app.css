@@ -65,7 +65,10 @@ button:disabled { opacity: .5; cursor: default; }
 .top { grid-area: top; display: flex; align-items: center; gap: 20px; padding: 10px 20px;
   border-bottom: 1px solid var(--line); background: var(--panel); }
 .brand { font-weight: 700; letter-spacing: .02em; color: var(--accent); }
-.nav { display: flex; gap: 4px; }
+.nav { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { flex: none; }
+.top > .user-menu, .top > #big-toggle { flex: none; }
 .nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); }
 .nav a.on, .nav a:hover { color: var(--text); background: var(--panel-2); }
 .search { flex: 1; max-width: 420px; margin-left: auto; }
@@ -168,9 +171,13 @@ input[type=range] { accent-color: var(--accent); }
 .toast { position: fixed; bottom: calc(var(--player-h) + 16px); left: 50%; transform: translateX(-50%);
   background: var(--panel-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: var(--radius); }
 
-@media (max-width: 760px) {
+@media (max-width: 1200px) {
   .top { flex-wrap: wrap; gap: 8px 12px; }
+  .nav { flex: 1 1 0; }
   .search { order: 3; max-width: none; flex-basis: 100%; }
+}
+
+@media (max-width: 760px) {
   .view { padding: 14px; }
   .queue { position: fixed; inset: 0 0 var(--player-h) auto; width: min(320px, 90vw); }
   .np-text { width: auto; flex: 1; }
@@ -287,6 +294,43 @@ a.button { display: inline-block; background: var(--accent); color: var(--accent
 .secret { padding: 12px; border: 1px solid var(--accent); border-radius: 6px; }
 .secret p { margin: 4px 0; }
 .big-code { font-size: 1.3em; letter-spacing: .04em; user-select: all; }
-#nav-account { text-decoration: none; }
+/* the account menu, top right */
+.user-menu { position: relative; }
+.user-menu summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+  border-radius: 999px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; }
+.user-menu summary::-webkit-details-marker { display: none; }
+.user-menu summary::after { content: "▾"; color: var(--muted); font-size: .8em; }
+.user-menu[open] summary, .user-menu summary:hover { border-color: var(--accent); }
+.user-menu-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; min-width: 200px;
+  padding: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 24px #0008; }
+.user-menu-panel a, .user-menu-panel button { display: block; text-align: left; padding: 8px 12px; border-radius: 6px;
+  color: var(--text); background: none; border: none; font: inherit; width: 100%; }
+.user-menu-panel a:hover, .user-menu-panel button:hover { background: var(--panel); }
+.user-menu-panel a.on { color: var(--accent); }
+.user-menu-who { margin: 2px 12px 8px; color: var(--muted); font-size: .85em; }
+.user-menu-panel [hidden] { display: none; }
+
+/* unreadable files */
+.why-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 14px 0 22px; }
+.why-group { text-align: left; display: grid; gap: 6px; padding: 14px; border-radius: var(--radius); background: var(--panel);
+  border: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer; }
+.why-group.on { border-color: var(--accent); }
+.why-group b { font-size: 1.05em; }
+.why-group .count { color: var(--accent); font-weight: 700; }
+.why-group .sub { font-size: .88em; line-height: 1.4; }
+.why-files { display: grid; gap: 4px; }
+.why-file { background: var(--panel); border-radius: 6px; }
+.why-file summary { display: flex; gap: 12px; align-items: baseline; padding: 9px 12px; cursor: pointer; list-style: none; }
+.why-file summary::-webkit-details-marker { display: none; }
+.why-file summary::before { content: "▸"; color: var(--muted); }
+.why-file[open] summary::before { content: "▾"; }
+.why-file .name { flex: 1; overflow-wrap: anywhere; }
+.why-file .dir { color: var(--muted); }
+.why-file .detail { padding: 4px 14px 14px 32px; display: grid; gap: 8px; }
+.why-file .detail p { margin: 0; }
+.why-file .msg { font-family: ui-monospace, monospace; font-size: .85em; background: var(--bg); padding: 8px 10px;
+  border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+a.unreadable-link { color: #ffb36b; }
 .library .add-folder { margin-bottom: 22px; }
 .settings button.primary { background: var(--accent); color: var(--accent-ink); border: none; font-weight: 600; padding: 9px 16px; }

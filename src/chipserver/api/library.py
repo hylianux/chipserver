@@ -16,7 +16,7 @@ from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from .. import classify, config, db, scanner
 from ..config import KINDS, Source
@@ -382,6 +382,65 @@ def routes(api: Api, sessions) -> list:
                 scans.start(only=only, full=bool(body.get("full")), failed=bool(body.get("failed")))
         return JSONResponse(scans.state)
 
+    # ---- unreadable files: why each one couldn't be read ------------------------------------
+
+    def _unreadable(source: str) -> list[dict]:
+        """Every unreadable file of a source, with its reason. The first bytes are looked at only
+        where the extension and message don't already say why."""
+        from .. import unreadable as why
+        root = api.paths.get(source)
+        out = []
+        looks = 0
+        for r in api.q("SELECT relpath, ext, size, mtime, error FROM files WHERE source = ? AND decoder = 'none' "
+                       "ORDER BY relpath", source):
+            e = why.explain(r["ext"], r["error"], r["size"])
+            if e["key"] in ("damaged", "unknown") and root and looks < 2000:
+                looks += 1
+                e = why.explain(r["ext"], r["error"], r["size"], why.safe_path(root, r["relpath"]), look=True)
+            mtime = r["mtime"] / 1e9 if r["mtime"] > 1e12 else r["mtime"]       # stored in nanoseconds
+            out.append({"relpath": r["relpath"], "ext": r["ext"], "size": r["size"], "mtime": int(mtime), **e})
+        return out
+
+    async def unreadable_list(request: Request) -> Response:
+        user, err = admin_of(request)
+        if err:
+            return err
+        q = request.query_params
+        source = q.get("source", "")
+        src = next((s for s in api.cfg.sources if s.name == source), None)
+        if not src:
+            return JSONResponse({"error": f"No music folder called {source}"}, status_code=404)
+        files = await run_in_threadpool(_unreadable, source)
+        groups: dict[str, dict] = {}
+        for f in files:
+            g = groups.setdefault(f["key"], {"key": f["key"], "headline": f["headline"],
+                                             "explanation": f["explanation"] if f["key"] != "not-music" else
+                                             "These are other kinds of files with a music file's name.",
+                                             "count": 0, "exts": {}})
+            g["count"] += 1
+            g["exts"][f["ext"]] = g["exts"].get(f["ext"], 0) + 1
+        key = q.get("key")
+        shown = [f for f in files if not key or f["key"] == key]
+        offset, size = int(q.get("offset") or 0), min(int(q.get("size") or 200), 1000)
+        return JSONResponse({"source": source, "label": src.label, "total": len(files),
+                             "groups": sorted(groups.values(), key=lambda g: -g["count"]),
+                             "key": key, "matching": len(shown), "offset": offset, "files": shown[offset:offset + size]})
+
+    async def unreadable_file(request: Request) -> Response:
+        """The original file, for a closer look (admins only)."""
+        from .. import unreadable as why
+        user, err = admin_of(request)
+        if err:
+            return err
+        q = request.query_params
+        root = api.paths.get(q.get("source", ""))
+        path = why.safe_path(root, q.get("relpath", "")) if root else None
+        if not path or not api.q1("SELECT 1 FROM files WHERE source = ? AND relpath = ?", q.get("source"), q.get("relpath")):
+            return JSONResponse({"error": "No such file in the catalog"}, status_code=404)
+        if not os.path.isfile(path):
+            return JSONResponse({"error": "The file isn't there any more"}, status_code=404)
+        return FileResponse(path, filename=os.path.basename(path), media_type="application/octet-stream")
+
     def safe(fn):
         """Any failure answers with JSON the page can show, never a bare 500 page."""
         async def wrapped(request: Request) -> Response:
@@ -392,8 +451,8 @@ def routes(api: Api, sessions) -> list:
                 return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
         return wrapped
 
-    tracks, filters, folder, sources, browse, add_source, remove_source, scan = map(safe, (
-        tracks, filters, folder, sources, browse, add_source, remove_source, scan))
+    tracks, filters, folder, sources, browse, add_source, remove_source, scan, unreadable_list, unreadable_file = map(safe, (
+        tracks, filters, folder, sources, browse, add_source, remove_source, scan, unreadable_list, unreadable_file))
     return [
         Route("/web/tracks", tracks),
         Route("/web/filters", filters),
@@ -403,4 +462,6 @@ def routes(api: Api, sessions) -> list:
         Route("/web/admin/sources/add", add_source, methods=["POST"]),
         Route("/web/admin/sources/remove", remove_source, methods=["POST"]),
         Route("/web/admin/scan", scan, methods=["GET", "POST"]),
+        Route("/web/admin/unreadable", unreadable_list),
+        Route("/web/admin/unreadable/file", unreadable_file),
     ]

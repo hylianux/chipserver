@@ -134,6 +134,18 @@ $("#setup-form").addEventListener("submit", async (e) => {
   start();
 });
 
+// the account menu: closes on a choice, a click elsewhere, or Escape (see back())
+document.addEventListener("click", (e) => {
+  const m = $("#user-menu");
+  if (m.open && (!m.contains(e.target) || e.target.closest(".user-menu-panel a, .user-menu-panel button"))) m.open = false;
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const open = document.querySelector("details.dl[open], details.user-menu[open]");
+  if (open) { e.preventDefault(); open.open = false; open.querySelector("summary").focus(); }
+});
+
 $("#logout").addEventListener("click", async () => {
   await fetch("web/logout", { method: "POST", credentials: "same-origin" });
   showLogin();
@@ -476,8 +488,64 @@ const pages = {
           ? h("p", { class: "sub" }, `Next: ${player.queue[player.index + 1].title} – ${player.queue[player.index + 1].artist}`) : null));
   },
 
-  admin(tab = "library") {
-    return tab === "users" ? pages.users() : tab === "settings" ? pages.settings() : pages.library();
+  admin(tab = "library", ...rest) {
+    return tab === "users" ? pages.users() : tab === "settings" ? pages.settings()
+      : tab === "unreadable" ? pages.unreadable(...rest) : pages.library();
+  },
+
+  async unreadable(source, key) {
+    if (!me.admin) return h("p", { class: "empty" }, "Only admins can see this.");
+    const first = await webJson("admin/unreadable", { source, key, size: 200 });
+    key = key || first.groups[0]?.key;
+    const view = h("div", { class: "library" }, adminTabs("library"),
+      h("p", {}, h("a", { href: "#/admin/library" }, "← Music folders")),
+      h("div", { class: "page-head" }, h("h2", {}, `Unreadable files in ${first.label}`),
+        first.total ? h("button", { type: "button", onclick: async () => {
+          try { await webJson("admin/scan", {}, { source, failed: true }); toast(`Reading ${first.label}'s unreadable files again`); location.hash = "#/admin/library"; }
+          catch (e) { toast(e.message); }
+        } }, "Read these again") : null),
+      h("p", { class: "sub" }, first.total
+        ? `${first.total.toLocaleString()} file${first.total === 1 ? "" : "s"} couldn't be read, for ${first.groups.length} reason${first.groups.length === 1 ? "" : "s"}. Pick a reason to see its files; open a file for the details.`
+        : "Every file in this folder could be read."));
+    if (!first.total) return view;
+    const list = h("div", { class: "why-files" });
+    const more = h("div");
+    const groups = h("div", { class: "why-groups" }, first.groups.map((g) => h("button", {
+      type: "button", class: `why-group${g.key === key ? " on" : ""}`, dataset: { key: g.key }, "aria-pressed": String(g.key === key),
+      onclick: () => show(g.key) },
+      h("span", {}, h("span", { class: "count" }, g.count.toLocaleString()), " · ", h("b", {}, g.headline)),
+      h("span", { class: "sub" }, Object.entries(g.exts).sort((a, b) => b[1] - a[1]).map(([x, n]) => `.${x} ×${n}`).join("  ")),
+      h("span", { class: "sub" }, g.explanation))));
+    const fmtSize = (n) => n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+    function fileRow(f) {
+      const slash = f.relpath.lastIndexOf("/");
+      const dl = `web/admin/unreadable/file?${new URLSearchParams({ source, relpath: f.relpath })}`;
+      return h("details", { class: "why-file" },
+        h("summary", {}, h("span", { class: "name" }, slash >= 0 ? h("span", { class: "dir" }, f.relpath.slice(0, slash + 1)) : null,
+          f.relpath.slice(slash + 1)), h("span", { class: "sub" }, fmtSize(f.size))),
+        h("div", { class: "detail" },
+          h("p", {}, h("b", {}, f.headline), ". ", f.explanation),
+          f.inside && f.inside !== "empty" && f.inside !== "zeros" ? h("p", {}, `Looking inside: it starts like ${f.inside}.`) : null,
+          f.message ? h("div", {}, h("p", { class: "sub" }, "What the players said:"),
+            h("div", { class: "msg" }, f.message.split("; ").join("\n"))) : null,
+          h("p", { class: "sub" }, `${f.size.toLocaleString()} bytes · changed ${new Date(f.mtime * 1000).toLocaleString()}`),
+          h("p", {}, h("a", { class: "button", href: dl, download: "" }, "Download the original"))));
+    }
+    async function show(k, offset = 0) {
+      key = k;
+      for (const b of groups.children) { b.classList.toggle("on", b.dataset.key === k); b.setAttribute("aria-pressed", String(b.dataset.key === k)); }
+      history.replaceState(null, "", `#/admin/unreadable/${enc(source)}/${enc(k)}`);
+      currentHash = location.hash;
+      const d = offset === 0 && k === first.key ? first : await webJson("admin/unreadable", { source, key: k, offset, size: 200 });
+      if (offset === 0) list.replaceChildren();
+      list.append(...d.files.map(fileRow));
+      const shown = offset + d.files.length;
+      more.replaceChildren(shown < d.matching ? h("button", { type: "button", onclick: () => show(k, shown) },
+        `Show more (${(d.matching - shown).toLocaleString()} left)`) : null);
+    }
+    view.append(groups, list, more);
+    await show(key);
+    return view;
   },
 
   async settings() {
@@ -589,7 +657,8 @@ const pages = {
           h("td", {}, h("b", {}, s.label), h("br"), h("span", { class: "sub" }, s.path),
             s.exists ? null : h("span", { class: "warn" }, " (missing)")),
           h("td", {}, s.kind_label, s.renders_of ? ` (${s.renders_of})` : ""),
-          h("td", { class: "numcol" }, s.files.toLocaleString(), s.unreadable ? h("span", { class: "sub" }, ` (${s.unreadable} unreadable)`) : ""),
+          h("td", { class: "numcol" }, s.files.toLocaleString(), s.unreadable ? h("span", { class: "sub" }, " (",
+            h("a", { class: "unreadable-link", href: `#/admin/unreadable/${enc(s.name)}` }, `${s.unreadable.toLocaleString()} unreadable`), ")") : ""),
           h("td", { class: "numcol" }, s.tunes.toLocaleString()),
           h("td", { class: "acts" },
             h("button", { type: "button", onclick: () => startScan({ source: s.name }) }, "Scan"),
@@ -607,8 +676,7 @@ const pages = {
       const label = labelOf(st.source || "");
       let text;
       if (st.phase === "listing") text = `Listing files in ${label}…`;
-      else if (st.phase === "reading") text = `Reading ${label}: ${st.done.toLocaleString()} of ${st.total.toLocaleString()} new or changed files`
-        + (st.unreadable ? ` (${st.unreadable} unreadable)` : "");
+      else if (st.phase === "reading") text = `Reading ${label}: ${st.done.toLocaleString()} of ${st.total.toLocaleString()} new or changed files`;
       else if (st.phase === "organizing") text = `Sorting ${label}'s tunes into artists and albums…`;
       else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.`;
       else if (st.phase === "stopped") text = `Scan stopped: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes so far. Scanning again picks up where it left off.`;
@@ -620,7 +688,9 @@ const pages = {
       const stopBtn = st.running && !st.stopping ? h("button", { type: "button", class: "danger",
         onclick: async () => { try { showScan(await webJson("admin/scan", {}, { stop: true })); } catch (e) { toast(e.message); } } },
         st.queued?.length ? "Stop scanning (and clear the queue)" : "Stop scan") : null;
-      status.replaceChildren(h("div", { class: "page-head" }, h("p", {}, text), stopBtn),
+      const bad = st.phase === "reading" && st.unreadable && st.source ? h("span", {}, " (",
+        h("a", { class: "unreadable-link", href: `#/admin/unreadable/${enc(st.source)}` }, `${st.unreadable.toLocaleString()} unreadable`), ")") : null;
+      status.replaceChildren(h("div", { class: "page-head" }, h("p", {}, text, bad), stopBtn),
         st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued);
     }
 
@@ -916,7 +986,7 @@ window.addEventListener("hashchange", () => {
 });
 
 function back() {
-  const menu = document.querySelector("details.dl[open]");
+  const menu = document.querySelector("details.dl[open], details.user-menu[open]");
   if (menu) { menu.removeAttribute("open"); menu.querySelector("summary").focus(); return; }
   if (!$("#queue").hidden) { toggleQueue(); return; }
   if (navDepth > 0) { goingBack = true; history.back(); }
@@ -1208,6 +1278,10 @@ async function start() {
   if (!me.user) { showLogin(); return; }
   $("#setup").hidden = true;
   $("#nav-admin").hidden = !me.admin;
+  $("#user-name").textContent = me.open ? "Menu" : me.name || me.user;
+  $("#user-menu-who").textContent = me.open ? "Open mode: no sign-in on this server"
+    : `Signed in as ${me.name || me.user}${me.admin ? " (admin)" : ""}`;
+  $("#logout").hidden = !!me.open;
   $("#login").hidden = true;
   $("#app").hidden = false;
   route();

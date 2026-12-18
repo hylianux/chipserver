@@ -49,15 +49,21 @@
       <a href="#/starred">Starred</a>
       <a href="#/playlists">Playlists</a>
       <a href="#/now">Playing</a>
-      <a href="#/admin" id="nav-admin" hidden>Admin</a>
     </nav>
     <form id="search-form" class="search" role="search">
       <input id="search" type="search" placeholder="Search titles, artists, groups…" aria-label="Search">
     </form>
     <button id="big-toggle" class="link-button" type="button" aria-pressed="false"
       title="Big-screen mode for a TV: game controller, remote or arrow keys">Big screen</button>
-    <a href="#/account" id="nav-account" class="link-button big-hide">Account</a>
-    <button id="logout" class="link-button big-hide" type="button">Sign out</button>
+    <details id="user-menu" class="user-menu big-hide">
+      <summary aria-label="Account menu"><span id="user-name">Account</span></summary>
+      <div class="user-menu-panel">
+        <p class="user-menu-who" id="user-menu-who"></p>
+        <a href="#/admin" id="nav-admin" hidden>Admin</a>
+        <a href="#/account" id="nav-account">Account</a>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+    </details>
   </header>
 
   <main id="view" class="view" tabindex="-1"></main>
