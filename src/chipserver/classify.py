@@ -375,5 +375,6 @@ def build(con: sqlite3.Connection, cfg: Config) -> dict:
     con.execute("INSERT OR REPLACE INTO meta VALUES ('last_classify', ?)", (str(int(time.time())),))
     con.execute("INSERT OR REPLACE INTO meta VALUES ('classify_version', ?)", (VERSION,))
     con.commit()
-    return dict(tracks=len(rows), visible=sum(r["visible"] for r in rows), albums=len(albums),
+    return dict(tracks=len(rows), visible=sum(r["visible"] for r in rows),
+                dups=sum(r["dup_of"] is not None for r in rows), albums=len(albums),
                 seconds=round(time.time() - t0, 1))

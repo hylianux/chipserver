@@ -153,12 +153,8 @@ $("#logout").addEventListener("click", async () => {
 
 // ---- pieces of pages ----------------------------------------------------------------------
 
-function albumTile(a) {
-  return h("a", { class: "tile", href: `#/album/${enc(a.id)}` },
-    a.coverArt ? h("img", { src: coverUrl(a.coverArt, 300), alt: "", loading: "lazy" })
-      : h("div", { class: "tile-art", "aria-hidden": "true" }, h("span", {}, a.genre || ""), h("b", {}, `${a.songCount} tunes`)),
-    h("span", { class: "tile-title" }, a.name),
-    h("span", { class: "tile-sub" }, a.artist));
+function systemLink(s) {
+  return s.genre ? h("a", { href: `#/system/${enc(s.genre)}` }, s.genre) : null;
 }
 
 function artistLink(s) {
@@ -200,14 +196,14 @@ function downloadMenu(song, { up = false, label = "⤓" } = {}) {
   return menu;
 }
 
-function songRows(songs, { showAlbum = true, showArtist = true, start = 0, all = songs } = {}) {
+function songRows(songs, { showSystem = true, showArtist = true, start = 0, all = songs } = {}) {
   return songs.map((s, j) => {
     const i = start + j;
     const tr = h("tr", { class: "song" + (player.song?.id === s.id ? " playing" : ""), dataset: { id: s.id }, tabindex: "0" },
       h("td", { class: "num" }, i + 1),
       h("td", { class: "title" }, s.title),
       showArtist && h("td", {}, artistLink(s)),
-      showAlbum && h("td", {}, h("a", { href: `#/album/${enc(s.albumId)}` }, s.album)),
+      showSystem && h("td", {}, systemLink(s)),
       h("td", { class: "fmt" }, h("span", { class: "badge" }, s.suffix)),
       h("td", { class: "dur" }, fmtTime(s.duration)),
       h("td", { class: "acts" }, starButton(s, "song"), downloadMenu(s)));
@@ -220,17 +216,17 @@ function songRows(songs, { showAlbum = true, showArtist = true, start = 0, all =
 }
 
 function songTable(songs, opts = {}) {
-  const { showAlbum = true, showArtist = true } = opts;
+  const { showSystem = true, showArtist = true } = opts;
   const rows = songRows(songs, opts);
   return h("table", { class: "songs" },
     h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"),
-      showArtist && h("th", {}, "Artist"), showAlbum && h("th", {}, "Album"),
+      showArtist && h("th", {}, "Artist"), showSystem && h("th", {}, "System"),
       h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
     h("tbody", {}, rows));
 }
 
 // The tune list with search, sort and filters (Tunes page, and one system or format).
-async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [] }) {
+async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [], star = null }) {
   const f = await webJson("filters");
   const state = { sort, q: "", format: "", source: "", ...fixed };
   const opt = (value, label, cur) => h("option", { value, selected: value === cur }, label);
@@ -249,7 +245,7 @@ async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [] }) 
     total = r.total;
     const start = list.length;
     list.push(...r.song);
-    body.append(...songRows(r.song, { start, all: list }));
+    body.append(...songRows(r.song, { start, all: list, showSystem: !fixed.system, showArtist: !fixed.artist }));
     count.textContent = `${total.toLocaleString()} tunes`;
     more.hidden = list.length >= total;
     more.disabled = false;
@@ -260,7 +256,7 @@ async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [] }) 
   const sel = (key, options, label) => h("select", { "aria-label": label,
     onchange: (e) => { state[key] = e.target.value; load(true); } }, options);
   const bar = h("div", { class: "filters" }, search,
-    sel("sort", [opt("title", "Title A–Z", sort), opt("artist", "Artist", sort), opt("added", "Recently added", sort),
+    sel("sort", [opt("title", "Title A–Z", sort), fixed.artist ? null : opt("artist", "Artist", sort), opt("added", "Recently added", sort),
                  opt("length", "Longest", sort), opt("format", "Format", sort),
                  fixed.system ? null : opt("system", "System", sort)], "Sort by"),
     fixed.system ? null : sel("format", [opt("", "All formats", ""), ...f.formats.map((x) => opt(x.name, `${x.name} (${x.count.toLocaleString()})`, ""))], "Format"),
@@ -269,10 +265,11 @@ async function tuneBrowser({ heading, sort = "title", fixed = {}, above = [] }) 
     h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle these"));
   more.addEventListener("click", () => load(false));
   await load(true);
-  return h("div", {}, ...above, h("div", { class: "page-head" }, head, count), bar,
+  return h("div", {}, ...above, h("div", { class: "page-head" }, head, count, star), bar,
     h("table", { class: "songs" },
-      h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
-        h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
+      h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"),
+        fixed.artist ? null : h("th", {}, "Artist"), fixed.system ? null : h("th", {}, "System"),
+        h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))),
       body), more);
 }
 
@@ -284,27 +281,6 @@ function fmtHours(secs) {
 function section(title, ...kids) {
   return h("section", { class: "section" }, h("h2", {}, title), ...kids);
 }
-
-// A grid of album tiles with a "More" button that fetches the next page.
-function pagedAlbums(fetchPage, pageSize = 60) {
-  const grid = h("div", { class: "grid" });
-  const more = h("button", { class: "more", type: "button" }, "More");
-  let offset = 0;
-  async function load() {
-    more.disabled = true;
-    const albums = await fetchPage(offset, pageSize);
-    grid.append(...albums.map(albumTile));
-    offset += albums.length;
-    more.hidden = albums.length < pageSize;
-    more.disabled = false;
-  }
-  more.addEventListener("click", load);
-  load();
-  return h("div", {}, grid, more);
-}
-
-const albumList = (type, extra = {}) => (offset, size) =>
-  api("getAlbumList2", { type, size, offset, ...extra }).then((r) => r.albumList2.album || []);
 
 // ---- pages --------------------------------------------------------------------------------
 
@@ -412,21 +388,13 @@ const pages = {
         h("button", { type: "button", onclick: () => player.playList(shuffle([...list]), 0) }, "Shuffle")),
         h("table", { class: "songs" },
           h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Title"), h("th", {}, "Artist"),
-            h("th", {}, "Album"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))), body), more);
+            h("th", {}, "System"), h("th", {}, "Format"), h("th", { class: "dur" }, "Length"), h("th", {}))), body), more);
     }
     if (!r.dirs.length && !r.song.length) view.append(h("p", { class: "empty" }, "Nothing here."));
     return view;
   },
 
-  async albums(type = "alphabeticalByName") {
-    const titles = { alphabeticalByName: "A–Z", newest: "Recently added", frequent: "Most played",
-      recent: "Recently played", random: "Random", starred: "Starred" };
-    return h("div", {}, h("h1", {}, "Albums"),
-      h("p", { class: "sub" }, "Keygen groups get one album each; other tunes are grouped by artist, or by folder when the artist isn't known."),
-      h("nav", { class: "letters" }, Object.entries(titles).map(([k, v]) =>
-        h("a", { href: `#/albums/${k}`, class: k === type ? "on" : "" }, v))),
-      pagedAlbums(albumList(type)));
-  },
+  async albums() { location.replace("#/artists"); return h("div"); },
 
   async artists(letter) {
     const idx = (await api("getArtists")).artists.index || [];
@@ -435,34 +403,20 @@ const pages = {
       h("a", { href: `#/artists/${enc(i.name)}`, class: i.name === letter ? "on" : "" }, i.name)));
     const group = idx.find((i) => i.name === letter);
     const list = h("ul", { class: "artist-list" }, (group?.artist || []).map((a) =>
-      h("li", {}, h("a", { href: `#/artist/${enc(a.id)}` }, a.name), h("span", { class: "count" }, a.albumCount))));
+      h("li", {}, h("a", { href: `#/artist/${enc(a.id)}` }, a.name), h("span", { class: "count" }, (a.songCount ?? a.albumCount).toLocaleString()))));
     return h("div", {}, h("h1", {}, "Artists"), bar, list);
   },
 
   async artist(id) {
     const a = (await api("getArtist", { id })).artist;
-    return h("div", {},
-      h("div", { class: "page-head" }, h("h1", {}, a.name), starButton(a, "artist")),
-      h("div", { class: "grid" }, (a.album || []).map(albumTile)));
+    return tuneBrowser({ heading: a.name, fixed: { artist: id }, star: starButton(a, "artist") });
   },
 
+  // Old links to an album (albums are only for Subsonic apps now): go to its artist.
   async album(id) {
     const a = (await api("getAlbum", { id })).album;
-    const songs = a.song || [];
-    return h("div", {},
-      h("div", { class: "album-head" },
-        a.coverArt ? h("img", { class: "album-cover", src: coverUrl(a.coverArt, 400), alt: "" }) : null,
-        h("div", {},
-          h("p", { class: "kicker" }, a.genre || "Album"),
-          h("h1", {}, a.name),
-          h("p", {}, a.artistId ? h("a", { href: `#/artist/${enc(a.artistId)}` }, a.artist) : a.artist,
-            ` · ${songs.length} tunes · ${fmtTime(a.duration)}`),
-          h("div", { class: "buttons" },
-            h("button", { type: "button", onclick: () => player.playList(songs, 0) }, "Play"),
-            h("button", { type: "button", onclick: () => player.playList(shuffle([...songs]), 0) }, "Shuffle"),
-            h("button", { type: "button", onclick: () => player.enqueue(songs) }, "Add to queue"),
-            starButton(a, "album")))),
-      songTable(songs, { showAlbum: false, showArtist: songs.some((s) => s.artist !== a.artist) }));
+    location.replace(a.artistId ? `#/artist/${enc(a.artistId)}` : "#/artists");
+    return h("div");
   },
 
   async starred() {
@@ -470,9 +424,8 @@ const pages = {
     const view = h("div", {}, h("h1", {}, "Starred"));
     if (s.artist?.length) view.append(section("Artists", h("ul", { class: "artist-list" }, s.artist.map((a) =>
       h("li", {}, h("a", { href: `#/artist/${enc(a.id)}` }, a.name))))));
-    if (s.album?.length) view.append(section("Albums", h("div", { class: "grid" }, s.album.map(albumTile))));
     if (s.song?.length) view.append(section("Tunes", songTable(s.song)));
-    if (!s.artist?.length && !s.album?.length && !s.song?.length) view.append(h("p", { class: "empty" }, "Nothing starred yet. Use ☆ on a tune, album or artist."));
+    if (!s.artist?.length && !s.song?.length) view.append(h("p", { class: "empty" }, "Nothing starred yet. Use ☆ on a tune or an artist."));
     return view;
   },
 
@@ -507,7 +460,7 @@ const pages = {
       h("div", { class: "now-info" },
         h("p", { class: "kicker" }, `${s.genre || s.suffix} · ${s.suffix} · ${player.engine === "mod" ? "in browser" : "server"}`),
         h("h1", {}, s.title),
-        h("p", { class: "now-artist" }, artistLink(s), " · ", h("a", { href: `#/album/${enc(s.albumId)}` }, s.album)),
+        h("p", { class: "now-artist" }, artistLink(s), s.genre ? " · " : null, systemLink(s)),
         h("div", { class: "now-progress" }, h("span", { id: "now-pos" }, fmtTime(player.position())),
           h("div", { class: "bar" }, h("div", { id: "now-bar" })), h("span", {}, fmtTime(s.duration))),
         h("div", { class: "buttons now-buttons" },
@@ -714,8 +667,9 @@ const pages = {
       let text;
       if (st.phase === "listing") text = `Listing files in ${label}…`;
       else if (st.phase === "reading") text = `Reading ${label}: ${st.done.toLocaleString()} of ${st.total.toLocaleString()} new or changed files`;
-      else if (st.phase === "organizing") text = `Sorting ${label}'s tunes into artists and albums…`;
-      else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.`;
+      else if (st.phase === "organizing") text = `Sorting ${label}'s tunes by artist and system…`;
+      else if (st.phase === "done") text = `Scan finished: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes.` +
+        (st.tracks?.dups ? ` ${st.tracks.dups.toLocaleString()} more files are exact copies of these and are listed once.` : "");
       else if (st.phase === "stopped") text = `Scan stopped: ${(st.tracks?.visible ?? 0).toLocaleString()} tunes so far. Scanning again picks up where it left off.`;
       else if (st.phase === "failed") text = `Scan failed: ${st.error}`;
       else text = "Starting…";
@@ -728,7 +682,7 @@ const pages = {
       const bad = st.phase === "reading" && st.unreadable && st.source ? h("span", {}, " (",
         h("a", { class: "unreadable-link", href: `#/admin/unreadable/${enc(st.source)}` }, `${st.unreadable.toLocaleString()} unreadable`), ")") : null;
       status.replaceChildren(h("div", { class: "page-head" }, h("p", {}, text, bad), stopBtn),
-        st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued);
+        ...[st.running ? h("div", { class: "bar" }, h("div", { style: `width:${pct}%` })) : null, queued].filter(Boolean));
     }
 
     let polling = false;
@@ -821,7 +775,7 @@ const pages = {
     view.append(h("div", { class: "page-head" }, h("h2", {}, "Music folders"),
       h("button", { type: "button", onclick: () => startScan({}) }, "Scan all folders"),
       h("button", { type: "button", title: "Read every file again, changed or not (slow)", onclick: () => startScan({ full: true }) }, "Re-read everything")),
-      h("p", { class: "sub" }, "A scan reads new and changed files, then sorts tunes into artists and albums. You can keep listening while it runs."),
+      h("p", { class: "sub" }, "A scan reads new and changed files, then sorts tunes by artist and system. You can keep listening while it runs."),
       status, list, addForm);
     return view;
   },
@@ -931,13 +885,12 @@ const pages = {
 
   async search(query) {
     $("#search").value = query;
-    const r = (await api("search3", { query, artistCount: 20, albumCount: 30, songCount: 100 })).searchResult3;
+    const r = (await api("search3", { query, artistCount: 20, albumCount: 0, songCount: 100 })).searchResult3;
     const view = h("div", {}, h("h1", {}, `Search: ${query}`));
     if (r.artist?.length) view.append(section("Artists", h("ul", { class: "artist-list" }, r.artist.map((a) =>
-      h("li", {}, h("a", { href: `#/artist/${enc(a.id)}` }, a.name), h("span", { class: "count" }, a.albumCount))))));
-    if (r.album?.length) view.append(section("Albums", h("div", { class: "grid" }, r.album.map(albumTile))));
+      h("li", {}, h("a", { href: `#/artist/${enc(a.id)}` }, a.name), h("span", { class: "count" }, (a.songCount ?? a.albumCount).toLocaleString()))))));
     if (r.song?.length) view.append(section("Tunes", songTable(r.song)));
-    if (!r.artist?.length && !r.album?.length && !r.song?.length) view.append(h("p", { class: "empty" }, "Nothing found."));
+    if (!r.artist?.length && !r.song?.length) view.append(h("p", { class: "empty" }, "Nothing found."));
     return view;
   },
 };

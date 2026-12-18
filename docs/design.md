@@ -110,9 +110,11 @@ ES modules, no build step). The only third-party code is libopenmpt's WebAssembl
   (HMAC-signed with `data/web-secret`; the signature covers the password, so changing it ends
   sessions; 30 days). `/rest` accepts the cookie when a request has no `u`, so the page uses the
   same API as every client and the password never appears in URLs. `GET /web/me`, `POST /web/logout`.
-- Pages: home (recently added, most played, recently played, random), albums A–Z and the other
-  lists, artists by letter, artist, album, genres, genre, starred, playlists, search. Album and
-  tune stars. Text from files is only ever inserted as text.
+- Pages: home (recently added, most played, recently played, random), tunes, folders, artists
+  by letter, artist (its tunes, sortable and filterable), systems, system, starred, playlists,
+  search. No album pages: most of this music has no real albums, so the page shows the artist and
+  the system instead (albums still exist for Subsonic apps; old `#/album/…` links go to the
+  artist). Artist and tune stars. Text from files is only ever inserted as text.
 - Modules play in the browser (no server CPU): `GET /web/play/{id}` says how the server would
   play a track; when that is libopenmpt, the page downloads the original file and renders it with
   libopenmpt 0.8.10 compiled to WebAssembly (`web/vendor/libopenmpt/`, unmodified official

@@ -224,7 +224,7 @@ class Api:
         rows = list(rows)
         stars = self._stars(user, (r["id"] for r in rows))
         return [{"id": r["id"], "name": r["name"], "albumCount": r["album_count"],
-                 "starred": _iso(stars.get(r["id"])), "sortName": _sort_name(r["name"]),
+                 **({"songCount": r["song_count"]} if "song_count" in r.keys() else {}), "starred": _iso(stars.get(r["id"])), "sortName": _sort_name(r["name"]),
                  "roles": ["artist", "albumartist"]} for r in rows]
 
     def cover_art(self, cid: str, size: int) -> bytes | None:
@@ -270,7 +270,7 @@ class Api:
         return self.cached(("artists", tuple(sources)), lambda: self._artist_rows(sources))
 
     def _artist_rows(self, sources: list[str]):
-        return self.q(f"""SELECT artist_id AS id, artist AS name, COUNT(*) AS album_count
+        return self.q(f"""SELECT artist_id AS id, artist AS name, COUNT(*) AS album_count, SUM(song_count) AS song_count
                           FROM albums WHERE source IN {self._in(sources)} GROUP BY artist_id
                           ORDER BY artist COLLATE NOCASE""", *sources)
 
@@ -456,7 +456,7 @@ class Api:
         if ac:
             cond, wp = like("lower(artist)")
             out["artist"] = self.artists(user, self.q(
-                f"""SELECT artist_id AS id, artist AS name, COUNT(*) AS album_count FROM albums
+                f"""SELECT artist_id AS id, artist AS name, COUNT(*) AS album_count, SUM(song_count) AS song_count FROM albums
                     WHERE source IN {self._in(sources)} AND {cond} GROUP BY artist_id
                     ORDER BY artist COLLATE NOCASE LIMIT ? OFFSET ?""", *sources, *wp, ac, ao))
         if bc:
@@ -478,7 +478,7 @@ class Api:
         return self.search3(user, p, key="searchResult2", child_style=True)
 
     def getStarred2(self, user, p, key="starred2", child_style=False):
-        arts = self.q("""SELECT a.id, a.name, a.album_count FROM stars s JOIN artists a ON a.id = s.item
+        arts = self.q("""SELECT a.id, a.name, a.album_count, a.song_count FROM stars s JOIN artists a ON a.id = s.item
                          WHERE s.user=? AND s.kind='artist' ORDER BY s.starred_at DESC""", user)
         albs = self.q("""SELECT a.* FROM stars s JOIN albums a ON a.id = s.item
                          WHERE s.user=? AND s.kind='album' ORDER BY s.starred_at DESC""", user)
